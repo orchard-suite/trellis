@@ -93,6 +93,9 @@ func TestShapeAccess(t *testing.T) {
 	if len(proxy.Writes) != 2 || proxy.Writes[0].Verbs[0] != "impersonate" {
 		t.Errorf("impersonating a user counts as a write: %+v", proxy.Writes)
 	}
+	if len(proxy.ActsAs) != 1 || proxy.ActsAs[0] != "ops-agent" {
+		t.Errorf("proxy acts as the user it impersonates, by the name it gives: %+v", proxy.ActsAs)
+	}
 
 	u := principal(t, e, "cluster-a/User/u-1")
 	if len(u.Writes) != 0 || len(u.Aliases) != 1 || u.Aliases[0] != "ops-agent" {

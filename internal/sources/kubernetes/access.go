@@ -71,8 +71,9 @@ type Grant struct {
 
 // Principal is the cluster_access fact: who it is, the labels and
 // annotations of its own namespace, the names it is known by where the
-// cluster's impersonation rules give one, and its grants that change
-// something outside its own namespace.
+// cluster's impersonation rules give one, the users it may act as by
+// impersonating them (by those names where given, else by user), and its
+// grants that change something outside its own namespace.
 type Principal struct {
 	Cluster     string            `json:"cluster"`
 	Kind        string            `json:"kind"`
@@ -81,6 +82,7 @@ type Principal struct {
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
 	Aliases     []string          `json:"aliases"`
+	ActsAs      []string          `json:"acts_as"`
 	Writes      []Grant           `json:"writes"`
 }
 
@@ -163,50 +165,6 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 			bindingName = "RoleBinding/" + bd.namespace + "/" + bd.b.Metadata.Name
 		}
 		roleName := bd.b.RoleRef.Kind + "/" + bd.b.RoleRef.Name
-		for _, s := range bd.b.Subjects {
-			ns := ""
-			if s.Kind == "ServiceAccount" {
-				ns = s.Namespace
-				if ns == "" {
-					ns = bd.namespace
-				}
-			}
-			key := principalKey(cluster, s.Kind, ns, s.Name)
-			pr, ok := byKey[key]
-			if !ok {
-				pr = &Principal{Cluster: cluster, Kind: s.Kind, Namespace: ns, Name: s.Name, Labels: map[string]string{}, Annotations: map[string]string{}, Aliases: []string{}, Writes: []Grant{}}
-				if n, ok := nsMeta[ns]; ok && ns != "" {
-					for k, v := range n.Metadata.Labels {
-						pr.Labels[k] = v
-					}
-					for k, v := range n.Metadata.Annotations {
-						if !noisy[k] {
-							pr.Annotations[k] = v
-						}
-					}
-				}
-				byKey[key] = pr
-			}
-			if s.Kind == "ServiceAccount" && bd.namespace != "" && bd.namespace == ns {
-				continue // its own namespace
-			}
-			where := bd.namespace
-			if where == "" {
-				where = "*"
-			}
-			for _, r := range rules {
-				var verbs []string
-				for _, v := range r.Verbs {
-					if changing[v] {
-						verbs = append(verbs, v)
-					}
-				}
-				if len(verbs) == 0 || len(r.Resources) == 0 {
-					continue
-				}
-				pr.Writes = append(pr.Writes, Grant{Verbs: verbs, APIGroups: orEmpty(r.APIGroups), Resources: r.Resources, ResourceNames: orEmpty(r.ResourceNames), Namespace: where, Binding: bindingName, Role: roleName})
-			}
-		}
 		// A role that lets its holder impersonate one user with the extra
 		// username names that user: the name a sign-in proxy gives it.
 		var users, names []string
@@ -232,6 +190,59 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 				aliases[k][n] = true
 			}
 		}
+		actsAs := users
+		if len(users) == 1 && len(names) > 0 {
+			actsAs = names
+		}
+		for _, s := range bd.b.Subjects {
+			ns := ""
+			if s.Kind == "ServiceAccount" {
+				ns = s.Namespace
+				if ns == "" {
+					ns = bd.namespace
+				}
+			}
+			key := principalKey(cluster, s.Kind, ns, s.Name)
+			pr, ok := byKey[key]
+			if !ok {
+				pr = &Principal{Cluster: cluster, Kind: s.Kind, Namespace: ns, Name: s.Name, Labels: map[string]string{}, Annotations: map[string]string{}, Aliases: []string{}, ActsAs: []string{}, Writes: []Grant{}}
+				if n, ok := nsMeta[ns]; ok && ns != "" {
+					for k, v := range n.Metadata.Labels {
+						pr.Labels[k] = v
+					}
+					for k, v := range n.Metadata.Annotations {
+						if !noisy[k] {
+							pr.Annotations[k] = v
+						}
+					}
+				}
+				byKey[key] = pr
+			}
+			for _, a := range actsAs {
+				if !hasAny(pr.ActsAs, a) {
+					pr.ActsAs = append(pr.ActsAs, a)
+				}
+			}
+			if s.Kind == "ServiceAccount" && bd.namespace != "" && bd.namespace == ns {
+				continue // its own namespace
+			}
+			where := bd.namespace
+			if where == "" {
+				where = "*"
+			}
+			for _, r := range rules {
+				var verbs []string
+				for _, v := range r.Verbs {
+					if changing[v] {
+						verbs = append(verbs, v)
+					}
+				}
+				if len(verbs) == 0 || len(r.Resources) == 0 {
+					continue
+				}
+				pr.Writes = append(pr.Writes, Grant{Verbs: verbs, APIGroups: orEmpty(r.APIGroups), Resources: r.Resources, ResourceNames: orEmpty(r.ResourceNames), Namespace: where, Binding: bindingName, Role: roleName})
+			}
+		}
 	}
 
 	keys := make([]string, 0, len(byKey))
@@ -245,6 +256,7 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 			pr.Aliases = append(pr.Aliases, n)
 		}
 		sort.Strings(pr.Aliases)
+		sort.Strings(pr.ActsAs)
 		title := pr.Name
 		if pr.Namespace != "" {
 			title = pr.Namespace + "/" + pr.Name
