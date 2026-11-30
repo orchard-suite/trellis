@@ -21,6 +21,7 @@ import (
 type Provider struct {
 	client  *Client
 	cluster string
+	access  bool
 	log     *slog.Logger
 }
 
@@ -30,6 +31,12 @@ func New(client *Client, cluster string, log *slog.Logger) *Provider {
 	return &Provider{client: client, cluster: cluster, log: log}
 }
 
+// WithAccess also reads the role bindings, for the principal subjects.
+func (p *Provider) WithAccess() *Provider {
+	p.access = true
+	return p
+}
+
 func init() {
 	sources.Register("kubernetes", func(node *yaml.Node, env sources.Env) (sources.Source, error) {
 		var c struct {
@@ -37,6 +44,7 @@ func init() {
 			Token   string `yaml:"token"`
 			CAFile  string `yaml:"ca_file"`
 			Cluster string `yaml:"cluster"`
+			Access  bool   `yaml:"access"`
 		}
 		if err := sources.Decode(node, &c); err != nil {
 			return nil, err
@@ -48,12 +56,21 @@ func init() {
 		if c.Cluster == "" {
 			c.Cluster = "cluster"
 		}
-		return New(client, c.Cluster, env.Log), nil
+		p := New(client, c.Cluster, env.Log)
+		if c.Access {
+			p.WithAccess()
+		}
+		return p, nil
 	})
 }
 
 // Facts are what the source writes.
-func (p *Provider) Facts() []string { return []string{"cluster", "workload", "pods"} }
+func (p *Provider) Facts() []string {
+	if p.access {
+		return []string{"cluster", "workload", "pods", "principal", "cluster_access"}
+	}
+	return []string{"cluster", "workload", "pods"}
+}
 
 // Snapshot is what one read of the API returned.
 type Snapshot struct {
@@ -102,6 +119,11 @@ func (p *Provider) Collect(ctx context.Context, e *estate.Writer) error {
 	counts, err := Shape(e, p.cluster, s)
 	if err != nil {
 		return err
+	}
+	if p.access {
+		if err := p.readAccess(ctx, e, s.Namespaces); err != nil {
+			return err
+		}
 	}
 	p.log.InfoContext(ctx, "kubernetes read", "pods", len(s.Pods), "workloads", counts.Workloads, "namespaces", len(s.Namespaces), "network_policies", len(s.NetworkPolicies), "policy_engine", s.PolicyEngine, "policy_failures", counts.PolicyFailures)
 	return nil
