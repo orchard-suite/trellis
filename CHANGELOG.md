@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.4.1](https://github.com/orchard-suite/trellis/compare/v6.4.0...v6.4.1) (2026-11-30)
+
+### Bug Fixes
+
+* **trellis:** release through the pipeline kit ([d5d5f81](https://github.com/orchard-suite/trellis/commit/d5d5f81cb87ee772b11aae737ed0c5827b740a54))
+
 ## [6.4.0](https://github.com/orchard-suite/trellis/compare/v6.3.0...v6.4.0) (2026-11-28)
 
 ### Features
