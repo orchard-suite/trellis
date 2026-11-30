@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.5.0](https://github.com/orchard-suite/trellis/compare/v6.4.1...v6.5.0) (2026-11-30)
+
+### Features
+
+* **trellis:** judge by a vantage standard's edition ([bf4dd3a](https://github.com/orchard-suite/trellis/commit/bf4dd3a86106ba2b6e00cc6d37e8cb12ebdaf438))
+
 ## [6.4.1](https://github.com/orchard-suite/trellis/compare/v6.4.0...v6.4.1) (2026-11-30)
 
 ### Bug Fixes
