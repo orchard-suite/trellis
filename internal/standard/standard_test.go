@@ -243,3 +243,86 @@ func TestEverySetHoldsToThePacks(t *testing.T) {
 		}
 	}
 }
+
+// brought is the pack a policy engine's source brings each pass: one rule
+// that passes the engine's verdict through.
+func brought(t *testing.T) *pack.Pack {
+	t.Helper()
+	p, err := pack.Parse([]byte(`pack: azure-policy
+title: Azure Policy
+about: Azure Policy's rules, passed through
+version: 0123456789ab
+family: security
+rules:
+  - id: azure.storage-private
+    title: Storage is public
+    aim: Storage is private
+    kind: azure_resource
+    severity: high
+    standard: baseline-policies
+    pillar: platform/security
+    needs: { azure_resource.azure_policy: Azure Policy judged nothing }
+    check: azure_resource.azure_policy.compliant
+    detail: '"Azure Policy says it is public"'
+    fix: Make it private.
+`), "source azure_policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestALineCheckedByAFedPackNamesItsRulesWhenTheSourceBringsThem(t *testing.T) {
+	ed := &Edition{Scope: "organization:acme", Version: 4, Hash: "sha256:ed",
+		Packs: []Pin{pin(t, "interfaces"), {Pack: "azure-policy", Origin: FromSource, Source: "azure_policy", On: true}},
+		Lines: []Line{{Ref: "ACME-3004", Text: "Storage is private.", Binding: "must", CheckedBy: []string{"azure-policy.azure.storage-private"}}}}
+	in, err := lib(t, "").Install(ed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := in.Set.Pack("azure-policy"); has {
+		t.Fatal("a fed pack has no body until its source brings one")
+	}
+	if len(in.Fed) != 1 || in.Fed[0] != "azure-policy@azure_policy" {
+		t.Fatalf("fed %v", in.Fed)
+	}
+	set, refused := in.Set.With([]pack.Brought{{Source: "azure_policy", Pack: brought(t)}})
+	if len(refused) != 0 {
+		t.Fatal(refused)
+	}
+	if ls := set.Lines["azure.storage-private"]; len(ls) != 1 || ls[0].Ref != "ACME-3004" || ls[0].From != "organization:acme@4" {
+		t.Fatalf("the brought rule names %+v, want ACME-3004", ls)
+	}
+	if got := set.LineRules("ACME-3004"); len(got) != 1 || got[0] != "azure.storage-private" {
+		t.Fatalf("ACME-3004 is checked by %v", got)
+	}
+	if len(in.Set.Lines["azure.storage-private"]) != 0 {
+		t.Fatal("With changed the installed set's lines")
+	}
+	if _, refused := in.Set.With([]pack.Brought{{Source: "other", Pack: brought(t)}}); len(refused) != 1 || !strings.Contains(refused[0].Error(), "feeds it from source azure_policy") {
+		t.Fatalf("a pack fed from one source and brought by another: %v", refused)
+	}
+	off := *ed
+	off.Packs = []Pin{pin(t, "interfaces"), {Pack: "azure-policy", Origin: FromSource, Source: "azure_policy", On: false}}
+	in, err = lib(t, "").Install(&off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := in.Set.With([]pack.Brought{{Source: "azure_policy", Pack: brought(t)}}); len(set.Packs) != len(in.Set.Packs) {
+		t.Fatal("a fed pack the edition turns off is judged")
+	}
+}
+
+func TestAFedPinNamesItsSource(t *testing.T) {
+	ed := &Edition{Scope: "estate", Version: 1, Packs: []Pin{{Pack: "azure-policy", Origin: FromSource, On: true}}}
+	if _, err := lib(t, "").Install(ed); err == nil || !strings.Contains(err.Error(), "names none") {
+		t.Fatalf("a fed pin with no source installed: %v", err)
+	}
+}
+
+func TestALineNamingAPackTheEditionDoesNotPinIsRefused(t *testing.T) {
+	ed := &Edition{Scope: "estate", Version: 1, Packs: []Pin{pin(t, "interfaces")}, Lines: []Line{{Ref: "ACME-3005", CheckedBy: []string{"azure-policy.azure.storage-private"}}}}
+	if _, err := lib(t, "").Install(ed); err == nil || !strings.Contains(err.Error(), "pins no pack azure-policy") {
+		t.Fatalf("a line naming a pack nothing pins installed: %v", err)
+	}
+}

@@ -543,6 +543,33 @@ type Set struct {
 	// Lines are, by rule id, the lines of the standard the rule checks;
 	// none for a rule no line names.
 	Lines map[string][]Line
+	// Fed are the packs the standard names that a source brings each
+	// pass, by pack id. Their rules are known only once the source brings
+	// them, so the lines that name them wait here until With.
+	Fed map[string]Fed
+}
+
+// Fed is a pack the standard names as one a source brings each pass, and
+// the lines that name it.
+type Fed struct {
+	// Source is the name of the source that brings it.
+	Source string
+	// On is whether it is judged; off leaves it out when it is brought.
+	On    bool
+	Lines []FedLine
+}
+
+// FedLine is a line that names a fed pack, with the entry of its
+// checked_by that does: the pack, pack.tier, or pack.rule.
+type FedLine struct {
+	Entry string
+	Line  Line
+}
+
+// Brought is a pack a source brought this pass, and the source's name.
+type Brought struct {
+	Source string
+	Pack   *Pack
 }
 
 // Line is one line of an estate's standard, as a verdict names it: the
@@ -802,19 +829,47 @@ func (s *Set) Add(more *Set) {
 	}
 }
 
-// With is the set and more, the packs a source brought this pass, as a new
+// With is the set and more, the packs sources brought this pass, as a new
 // set; the set itself is left as it is. A brought pack whose id or one of
 // whose rule ids the set already has is left out, with why, so a source
-// can never replace or shadow an estate's own pack.
-func (s *Set) With(more []*Pack) (*Set, []error) {
-	out := &Set{Packs: append([]*Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines}
+// can never replace or shadow an estate's own pack. A pack the standard
+// feeds from one source and another source brings is left out too, and
+// one it feeds but turns off is left out quietly. A fed pack's waiting
+// lines are named on its rules here, as an install names a pinned pack's.
+func (s *Set) With(more []Brought) (*Set, []error) {
+	out := &Set{Packs: append([]*Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines, Fed: s.Fed}
 	rules := map[string]string{}
 	for _, r := range s.Rules() {
 		rules[r.ID] = r.Pack
 	}
 	var refused []error
+	copied := false
+	line := func(rule string, ln Line) {
+		if !copied {
+			out.Lines = make(map[string][]Line, len(s.Lines))
+			for k, v := range s.Lines {
+				out.Lines[k] = v
+			}
+			copied = true
+		}
+		for _, have := range out.Lines[rule] {
+			if have.Ref == ln.Ref {
+				return
+			}
+		}
+		out.Lines[rule] = append(append([]Line{}, out.Lines[rule]...), ln)
+	}
 next:
-	for _, p := range more {
+	for _, b := range more {
+		p := b.Pack
+		fed, isFed := s.Fed[p.ID]
+		if isFed && fed.Source != b.Source {
+			refused = append(refused, fmt.Errorf("pack %s: the standard feeds it from source %s, and source %s brought it", p.ID, fed.Source, b.Source))
+			continue
+		}
+		if isFed && !fed.On {
+			continue
+		}
 		if _, dup := out.Pack(p.ID); dup {
 			refused = append(refused, fmt.Errorf("pack %s (%s): the set already has a pack of that id", p.ID, p.Source))
 			continue
@@ -829,6 +884,16 @@ next:
 			rules[r.ID] = p.ID
 		}
 		out.Packs = append(out.Packs, p)
+		for _, fl := range fed.Lines {
+			ids, err := p.Checked(fl.Entry)
+			if err != nil {
+				refused = append(refused, fmt.Errorf("line %s: %w", fl.Line.Ref, err))
+				continue
+			}
+			for _, id := range ids {
+				line(id, fl.Line)
+			}
+		}
 	}
 	return out, refused
 }
@@ -873,11 +938,18 @@ func (s *Set) Rule(id string) (*Rule, bool) {
 // its tiers nor one of its rules is an error, so a typo never passes as a
 // line that nothing checks.
 func (s *Set) Checked(entry string) ([]string, error) {
-	id, rest, _ := strings.Cut(entry, ".")
+	id, _, _ := strings.Cut(entry, ".")
 	p, ok := s.Pack(id)
 	if !ok {
 		return nil, nil
 	}
+	return p.Checked(entry)
+}
+
+// Checked is the rules of the pack that one entry of a line's checked_by
+// names, as Set.Checked says; an entry that names none is an error.
+func (p *Pack) Checked(entry string) ([]string, error) {
+	_, rest, _ := strings.Cut(entry, ".")
 	var out []string
 	for _, r := range p.Rules {
 		if rest == "" || r.ID == rest || r.Tier == rest {
@@ -885,7 +957,7 @@ func (s *Set) Checked(entry string) ([]string, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%s names no tier or rule of pack %s", entry, id)
+		return nil, fmt.Errorf("%s names no tier or rule of pack %s", entry, p.ID)
 	}
 	return out, nil
 }

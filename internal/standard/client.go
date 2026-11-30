@@ -55,16 +55,21 @@ type Line struct {
 
 // Pin is a pack the edition carries: the pack trellis installs, by id,
 // version, and hash, with the parameters the scope set and whether it is
-// on.
+// on. A pin of origin source names a pack a source brings each pass, and
+// that source, and has no version, hash, or parameters (TRL-5003).
 type Pin struct {
 	Pack       string         `json:"pack"`
 	Version    string         `json:"version"`
 	Hash       string         `json:"hash"`
 	Origin     string         `json:"origin"`
+	Source     string         `json:"source"`
 	Parameters map[string]any `json:"parameters"`
 	On         bool           `json:"on"`
 	From       string         `json:"from"`
 }
+
+// FromSource is the origin of a pin that names a pack a source brings.
+const FromSource = "source"
 
 // Exception is an exception the hub holds, as its API lists it.
 type Exception struct {

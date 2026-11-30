@@ -74,7 +74,9 @@ never restate it.
   scope's edition to a pack body by id, version, and `pack.Hash`, adds the
   baseline set's packs the edition does not pin, runs every pack's
   fixtures, and gives the set with the line each rule checks
-  (`pack.Set.Lines`); anything wrong refuses the whole edition, and the
+  (`pack.Set.Lines`); a pin of origin `source` names a pack a source
+  brings, whose lines wait in `pack.Set.Fed` until `pack.Set.With` names
+  them on the rules the source brought that pass; anything wrong refuses the whole edition, and the
   `Installer` keeps the one in force. The board takes its packs from a
   `board.Packs`: the installer, or `board.Fixed` with no standard. The
   judge names the authoritative store of exceptions in

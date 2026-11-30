@@ -42,6 +42,9 @@ type Status struct {
 	// Baseline are the baseline set's packs judged because the edition
 	// pins none of them.
 	Baseline []string `json:"baseline,omitempty"`
+	// Fed are the packs the edition names as brought by a source, as
+	// pack@source.
+	Fed []string `json:"fed,omitempty"`
 	// Refused is the last edition refused, while it is the newest.
 	Refused *Refusal `json:"refused,omitempty"`
 	// ReadError is why the last read of the hub failed, "" when it did not.
@@ -119,11 +122,11 @@ func (i *Installer) take(ctx context.Context, in *Installed, now time.Time) {
 	for _, p := range in.Set.Packs {
 		packs = append(packs, p.Ref())
 	}
-	i.log.InfoContext(ctx, "edition installed", "scope", i.scope, "edition", in.Edition, "hash", in.Hash, "packs", packs, "baseline", in.Baseline)
+	i.log.InfoContext(ctx, "edition installed", "scope", i.scope, "edition", in.Edition, "hash", in.Hash, "packs", packs, "baseline", in.Baseline, "fed", in.Fed)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.cur = in
-	i.status.Edition, i.status.Hash, i.status.Baseline, i.status.InstalledAt, i.status.Refused = in.Edition, in.Hash, in.Baseline, now, nil
+	i.status.Edition, i.status.Hash, i.status.Baseline, i.status.Fed, i.status.InstalledAt, i.status.Refused = in.Edition, in.Hash, in.Baseline, in.Fed, now, nil
 	i.status.ReadAt = now
 }
 

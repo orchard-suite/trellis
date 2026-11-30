@@ -182,7 +182,11 @@ func TestAzurePassesThrough(t *testing.T) {
 		t.Errorf("pack: %+v", p)
 	}
 
-	set, refused := (&pack.Set{}).With(packs)
+	var brought []pack.Brought
+	for _, p := range packs {
+		brought = append(brought, pack.Brought{Source: "azure_policy", Pack: p})
+	}
+	set, refused := (&pack.Set{}).With(brought)
 	if len(refused) != 0 {
 		t.Fatal(refused)
 	}

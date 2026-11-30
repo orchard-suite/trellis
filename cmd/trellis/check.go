@@ -34,7 +34,7 @@ func only(set *pack.Set, on []string) (*pack.Set, error) {
 	if len(on) == 0 {
 		return set, nil
 	}
-	out := &pack.Set{Params: set.Params, Lines: set.Lines}
+	out := &pack.Set{Params: set.Params, Lines: set.Lines, Fed: set.Fed}
 	for _, id := range on {
 		p, ok := set.Pack(id)
 		if !ok {

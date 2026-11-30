@@ -76,7 +76,7 @@ func (w withTrial) Packs(ctx context.Context) *pack.Set { return w.lay(w.Install
 func (w withTrial) Current() *pack.Set                  { return w.lay(w.Installer.Current()) }
 
 func (w withTrial) lay(s *pack.Set) *pack.Set {
-	out := &pack.Set{Packs: append([]*pack.Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines}
+	out := &pack.Set{Packs: append([]*pack.Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines, Fed: s.Fed}
 	out.Add(w.trial)
 	return out
 }

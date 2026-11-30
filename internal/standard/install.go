@@ -81,6 +81,9 @@ type Installed struct {
 	// Baseline are the baseline set's packs judged because the edition
 	// pins none of them: the set adopted at the top scope by default.
 	Baseline []string
+	// Fed are the packs the edition names as brought by a source, as
+	// pack@source.
+	Fed []string
 }
 
 // Install makes the pack set ed says: each pack it pins and switches on,
@@ -90,7 +93,9 @@ type Installed struct {
 // fixtures first: its failing, passing, and no-data cases. A pin no pack matches, a line whose checked_by names
 // nothing, or a pack whose cases fail refuses the whole edition, so the
 // caller keeps the set it had. ed may be nil: a scope with no edition yet
-// is judged by the baseline set.
+// is judged by the baseline set. A pin of origin source is installed as
+// fed: the source brings its body each pass, and the lines that name it
+// wait in the set until it does (pack.Set.With).
 func (l *Library) Install(ed *Edition) (*Installed, error) {
 	var pins []Pin
 	out := &Installed{}
@@ -105,6 +110,16 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 			return nil, fmt.Errorf("the edition pins pack %s twice", p.Pack)
 		}
 		pinned[p.Pack] = p
+		if p.Origin == FromSource {
+			if p.Source == "" {
+				return nil, fmt.Errorf("the edition feeds pack %s from a source and names none", p.Pack)
+			}
+			if len(p.Parameters) > 0 {
+				return nil, fmt.Errorf("the edition sets parameters of pack %s, which source %s brings with its own", p.Pack, p.Source)
+			}
+			out.Fed = append(out.Fed, p.Pack+"@"+p.Source)
+			continue
+		}
 		if p.On {
 			ids = append(ids, p.Pack)
 		}
@@ -126,7 +141,7 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 		}
 	}
 	for _, pin := range pins {
-		if !pin.On {
+		if !pin.On || pin.Origin == FromSource {
 			continue
 		}
 		p, _ := set.Pack(pin.Pack)
@@ -176,6 +191,7 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 		return nil, err
 	}
 	set.Lines = lines
+	set.Fed = fed(pins, ed)
 	out.Set = set
 	return out, nil
 }
@@ -196,6 +212,14 @@ func (l *Library) lines(set *pack.Set, ed *Edition, pinned map[string]Pin, basel
 	if ed != nil {
 		for _, ln := range ed.Lines {
 			for _, c := range ln.CheckedBy {
+				id, _, _ := strings.Cut(c, ".")
+				pin, isPinned := pinned[id]
+				if isPinned && pin.Origin == FromSource {
+					continue
+				}
+				if _, has := set.Pack(id); !has && !isPinned {
+					return nil, fmt.Errorf("line %s: checked by %s, and the edition pins no pack %s", ln.Ref, c, id)
+				}
 				rules, err := set.Checked(c)
 				if err != nil {
 					return nil, fmt.Errorf("line %s: %w", ln.Ref, err)
@@ -239,4 +263,29 @@ func (l *Library) lines(set *pack.Set, ed *Edition, pinned map[string]Pin, basel
 		}
 	}
 	return out, nil
+}
+
+// fed are the packs the edition names as brought by a source, each with
+// the lines that name it, for pack.Set.With to name once the source brings
+// the pack's rules.
+func fed(pins []Pin, ed *Edition) map[string]pack.Fed {
+	out := map[string]pack.Fed{}
+	for _, p := range pins {
+		if p.Origin == FromSource {
+			out[p.Pack] = pack.Fed{Source: p.Source, On: p.On}
+		}
+	}
+	if ed == nil || len(out) == 0 {
+		return out
+	}
+	for _, ln := range ed.Lines {
+		for _, c := range ln.CheckedBy {
+			id, _, _ := strings.Cut(c, ".")
+			if f, ok := out[id]; ok {
+				f.Lines = append(f.Lines, pack.FedLine{Entry: c, Line: pack.Line{Ref: ln.Ref, Text: ln.Text, Binding: ln.Binding, From: ed.Ref()}})
+				out[id] = f
+			}
+		}
+	}
+	return out
 }

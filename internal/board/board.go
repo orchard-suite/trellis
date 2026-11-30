@@ -393,7 +393,7 @@ func (b *Board) pass(ctx context.Context) *Snapshot {
 // carried, so its findings do not leave and come back; older ones are
 // dropped, and the facts they read are gone too.
 func (b *Board) passPacks(ctx context.Context, now time.Time) *pack.Set {
-	var more []*pack.Pack
+	var more []pack.Brought
 	for _, src := range b.sources {
 		br, ok := b.brought[src.Name]
 		if !ok {
@@ -404,7 +404,9 @@ func (b *Board) passPacks(ctx context.Context, now time.Time) *pack.Set {
 			b.log.WarnContext(ctx, "a source's brought packs are older than its max age; dropped", "source", src.Name, "age", age.Round(time.Minute).String())
 			continue
 		}
-		more = append(more, br.packs...)
+		for _, p := range br.packs {
+			more = append(more, pack.Brought{Source: src.Name, Pack: p})
+		}
 	}
 	set, refused := b.packs.Packs(ctx).With(more)
 	for _, err := range refused {

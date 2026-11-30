@@ -400,3 +400,35 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestAnExceptionBehindABroughtRulesExemptionCounts(t *testing.T) {
+	p, err := pack.Parse([]byte(azurePack), "source azure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const st = "/subscriptions/s/st"
+	end := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 30)
+	azure := bringer{fn: func(w *estate.Writer) error {
+		w.AddWaivers([]estate.Waiver{{Rule: "azure.private", Subject: st, Reason: "serves public files", Owner: "web-team", ExpiresAt: end}})
+		return w.Subject("azure_resource", st, "st").Set("azure_policy", map[string]any{"state": "NonCompliant"})
+	}, packs: []*pack.Pack{p}}
+	hub := fn(func(w *estate.Writer) error {
+		w.AddWaivers([]estate.Waiver{{Line: "ACME-3004", Subject: st, Reason: "serves public files", Owner: "web-team", ExpiresAt: end}})
+		return nil
+	})
+	b := newBoard(t, []sources.Named{{Name: "azure", Source: azure, MaxAge: time.Hour}, {Name: "vantage", Source: hub, MaxAge: time.Hour}}, judge.Options{Exceptions: "vantage"})
+	fixed := b.packs.(Fixed)
+	fixed.Set.Fed = map[string]pack.Fed{"azure-policy": {Source: "azure", On: true, Lines: []pack.FedLine{{Entry: "azure-policy.azure.private", Line: pack.Line{Ref: "ACME-3004", From: "acme@4"}}}}}
+	ev := b.Refresh(context.Background()).Evaluation
+	if open := ev.Open(); len(open) != 0 {
+		t.Fatalf("the exemption has an exception behind it, yet open %+v", open)
+	}
+	for _, v := range ev.Waivers {
+		if v.Status != judge.WaiverActive {
+			t.Errorf("waiver from %s is %s: %s", v.From, v.Status, v.Problem)
+		}
+	}
+	if w := ev.In(judge.Waived); len(w) != 1 || len(w[0].Lines) != 1 || w[0].Lines[0].Ref != "ACME-3004" {
+		t.Fatalf("the waived finding names lines %+v, want ACME-3004", w)
+	}
+}

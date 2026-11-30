@@ -618,12 +618,24 @@ standard:
   standard, `packs.on` is left out; the edition says which packs are on.
   Its parameters are laid over `tuning.yaml`'s, and a parameter the pack
   does not offer refuses the edition.
+- **A pack a source brings is named, not pinned.** A source such as
+  `azure_policy` brings its pack each pass, made from the engine's rules,
+  so no hash can pin it. An edition names it with origin `source`, the
+  pack's id, the name of the source in this file that brings it
+  (`source`), and whether it is on; it has no version, hash, or
+  parameters. A line's `checked_by` may name the pack or its rules
+  (`azure-policy.azure.<definition>`): the line is named on the rules each
+  pass the source brings them, so an exception to it sets aside the
+  engine's exemption behind it. The same pack brought by another source is
+  refused, and one pinned `on: false` is not judged. A brought pack the
+  edition does not name is judged as before.
 - **An install runs each pack's cases first.** Every rule's failing,
   passing, and no-data fixture: a built-in pack's at its defaults, as
   trellis's own tests hold them, and the estate's own packs' from
   `packs.dir/testdata` under the estate's tuning, as `trellis test` holds
-  them. A pin no pack matches, a line whose `checked_by` names nothing, or
-  a case that fails refuses the edition. The edition it had stays in
+  them. A pin no pack matches, a line whose `checked_by` names nothing or
+  a pack the edition does not pin, or a case that fails refuses the
+  edition. The edition it had stays in
   force, and the board's JSON says which was refused and why
   (`standard.refused`). An edition is read again each pass and installed
   when its hash changes. At start, a standard that cannot be read stops
