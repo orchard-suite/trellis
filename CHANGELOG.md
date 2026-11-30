@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.8.0](https://github.com/orchard-suite/trellis/compare/v6.7.0...v6.8.0) (2026-11-30)
+
+### Features
+
+* **trellis:** name packs a source brings ([3e814ce](https://github.com/orchard-suite/trellis/commit/3e814ced824fee959c2085d1bda2fa199fa5207e))
+
 ## [6.7.0](https://github.com/orchard-suite/trellis/compare/v6.6.0...v6.7.0) (2026-11-30)
 
 ### Features
