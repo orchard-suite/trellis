@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.7.0](https://github.com/orchard-suite/trellis/compare/v6.6.0...v6.7.0) (2026-11-30)
+
+### Features
+
+* **trellis:** say which users a principal acts as ([ed8270c](https://github.com/orchard-suite/trellis/commit/ed8270caac2d130f3b8e9e367c7b98593ce075d1))
+
 ## [6.6.0](https://github.com/orchard-suite/trellis/compare/v6.5.0...v6.6.0) (2026-11-30)
 
 ### Features
