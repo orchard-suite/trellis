@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.6.0](https://github.com/orchard-suite/trellis/compare/v6.5.0...v6.6.0) (2026-11-30)
+
+### Features
+
+* **trellis:** read who may change the cluster, cloud, and edge ([808bbe0](https://github.com/orchard-suite/trellis/commit/808bbe0f8d9e1e2c41b78c3b557a8df4739c0ee7))
+
 ## [6.5.0](https://github.com/orchard-suite/trellis/compare/v6.4.1...v6.5.0) (2026-11-30)
 
 ### Features
