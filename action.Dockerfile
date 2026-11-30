@@ -9,6 +9,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY VERSION trellis.go blueprints.yaml ./
 COPY packs ./packs
+COPY sets ./sets
 COPY cmd ./cmd
 COPY internal ./internal
 RUN version=$(cut -d' ' -f1 VERSION) \

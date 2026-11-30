@@ -195,7 +195,7 @@ func twoLists(t *testing.T, hub *modelHub) *board.Board {
 		t.Fatal(err)
 	}
 	set := &pack.Set{Packs: []*pack.Pack{p}}
-	return board.New([]sources.Named{{Name: "orrery", Type: "orrery", Source: src, MaxAge: time.Hour}}, set, judge.Options{Params: judge.Merge(set)}, metrics, log, board.Sink{Name: "orrery", Push: sink.Push})
+	return board.New([]sources.Named{{Name: "orrery", Type: "orrery", Source: src, MaxAge: time.Hour}}, board.Fixed{Set: set}, judge.Options{Params: judge.Merge(set)}, metrics, log, board.Sink{Name: "orrery", Push: sink.Push})
 }
 
 func entity(key string, ok bool) map[string]any {

@@ -1,0 +1,20 @@
+# The desks set: for an estate that runs a request desk, where agents plan,
+# build, and land the changes people ask for. Offered, never applied: an
+# estate adopts it into its standard.
+set: desks
+title: Request desks
+about: How a request desk's lanes, runners, and program file are set
+packs: [graft]
+lines:
+  - id: graft.declared
+    area: Delivery
+    binding: must
+    binds: [agents, people]
+    line: A request desk's program file keeps every lane inside the estate's limits.
+    checked_by: [graft.declared]
+  - id: graft.granted
+    area: Delivery
+    binding: must
+    binds: [agents, people]
+    line: The hub grants a desk's lanes and runners no more than its program file says.
+    checked_by: [graft.granted]

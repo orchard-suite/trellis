@@ -8,7 +8,10 @@ verdict per subject, per pack, per kind, per platform pillar, per owner,
 and for the estate. Every finding carries the detail, the queries behind
 it, how old its facts are, the rule of the platform standard it enforces,
 a one-line fix, who owns it, and when it is due. A waiver sets a finding
-aside, with a reason, an owner, and a category, until it ends.
+aside, with a reason, an owner, and a category, until it ends. An estate
+that keeps its standard in a Vantage hub gets its packs from the standard's
+edition, by version and hash, and its exceptions from the hub alone
+([The standard](#the-standard)).
 
 Four positions set it apart from scorecards and policy engines:
 
@@ -36,13 +39,14 @@ hands in, with gate packs of its own, and answers who must look first
 
 | Command | What it does |
 |---|---|
-| `trellis serve -config config.yaml` | The board: every pack the config switches on, judged every `refresh`, at `/` with JSON under `/v1/`, and the open findings written to the catalog. |
+| `trellis serve -config config.yaml` | The board: every pack the standard's edition (or, with no standard, the config) switches on, judged every `refresh`, at `/` with JSON under `/v1/`, and the open findings written to the catalog. |
 | `trellis once -config config.yaml [-packs-dir drafts/]` | One pass, printed. `-packs-dir` tries packs on the real estate before they are switched on. |
-| `trellis check [-dir .] [-packs build,interfaces] [-fail-on high] [-waivers file]` | Judges a repository checkout: its tree, the APIs its `orrery.yaml` offers with what changed since the latest release tag, and, given a declaration and the stores, its telemetry. Exits 1 on a finding at or over `-fail-on`. |
+| `trellis check [-dir .] [-packs build,interfaces] [-fail-on high] [-waivers file] [-standard URL -scope id]` | Judges a repository checkout: its tree, the APIs its `orrery.yaml` offers with what changed since the latest release tag, and, given a declaration and the stores, its telemetry. With `-standard`, the packs are the scope's edition and the hub's exceptions are the only ones that count. Exits 1 on a finding at or over `-fail-on`. |
 | `trellis refresh [-control 127.0.0.1:8082] [-timeout 20m]` | Asks the running board for a pass now, waits for it and its sends, and prints how each source read and each sink took it. Exits 1 when one failed. |
 | `trellis judge [-machine 127.0.0.1:8081] [-token-file file] [statement.json]` | Hands one change statement, from the file or stdin, to the running board's judge on its machine door, as a caller with its token (`$TRELLIS_TOKEN` or `-token-file`), and prints the answer: the route, its reasons, and each draft's. Exits 1 when the statement is refused. |
 | `trellis replay -config config.yaml -pack id [-packs-dir drafts/] [-since 30d]` | Judges a gate pack over the past changes Annals keeps, joined to what each did, and prints how many it would have asked of people and how many it would have passed that then did harm. Exits 1 on a miss. |
 | `trellis test [-packs-dir packs]` | Holds an estate's packs to their fixtures before they are switched on: a failing, a passing, and a no-data case for every rule. |
+| `trellis sets [-json]` | trellis's built-in sets: each line with the rules that check it, and each pack pinned by version and hash with the parameters it offers, as an estate adopts them into its standard. |
 | `trellis schema` | The JSON Schema of a telemetry declaration. |
 
 ## How it is built
@@ -588,6 +592,91 @@ waiver without it covers every finding of its rule on its subject, so a
 gate waiver should name the change it accepts: then a different break on
 the same API still fails the gate.
 
+## The standard
+
+An estate keeps its standard in a Vantage hub: its lines (one position
+each, on a record), the packs that check them, and the exceptions to them.
+trellis judges by it. With `standard` in the settings, each pass reads the
+newest published edition of one scope, the estate's top scope, and its
+exceptions in force, over the hub's REST API with a token of its own
+(TRL-5003):
+
+```yaml
+standard:
+  url: https://vantage.example.org
+  token: ${VANTAGE_TOKEN}        # a viewer's token; never text in the file
+  scope: organization:acme       # estate, the default, for a hub with no tree
+```
+
+- **Packs install by version and hash.** An edition pins each pack it
+  carries: its id, version, `sha256:` over the pack file's bytes, its
+  origin (`starter`, one of trellis's sets, or `estate`, the estate's own
+  in `packs.dir`), its parameters, and whether it is on. trellis installs
+  the body that matches: a built-in pack, or one in `packs.dir`. With a
+  standard, `packs.on` is left out; the edition says which packs are on.
+  Its parameters are laid over `tuning.yaml`'s, and a parameter the pack
+  does not offer refuses the edition.
+- **An install runs each pack's cases first.** Every rule's failing,
+  passing, and no-data fixture: a built-in pack's at its defaults, as
+  trellis's own tests hold them, and the estate's own packs' from
+  `packs.dir/testdata` under the estate's tuning, as `trellis test` holds
+  them. A pin no pack matches, a line whose `checked_by` names nothing, or
+  a case that fails refuses the edition. The edition it had stays in
+  force, and the board's JSON says which was refused and why
+  (`standard.refused`). An edition is read again each pass and installed
+  when its hash changes. At start, a standard that cannot be read stops
+  trellis: it would not know what to judge.
+- **Each verdict names its line.** A line's `checked_by` names a pack
+  (every rule), `pack.tier` (every rule of that tier), or `pack.rule`.
+  Each finding and each rule's numbers carry the lines that check the
+  rule (`lines`: the citation, the text, the binding word, and the
+  edition), on the board, in its JSON, and in the catalog's `line` field.
+- **A new estate starts with the baseline set.** trellis ships built-in
+  sets of lines, each with the packs that check it, versioned with
+  trellis (`sets/`, and `trellis sets` prints them as an estate adopts
+  them). Every pack of the `baseline` set that the top scope's edition
+  does not pin is judged at its built-in version, so a scope with no
+  edition yet is judged from its first day. Its verdicts name the set's
+  own line, such as `baseline/interfaces.defined`, until a line of the
+  estate's checks that rule. The estate adopts a set in its standard: it
+  pins the set's packs (origin `starter`), sets their parameters, pins one
+  `on: false` to turn it off, or every one to disable the set, and writes
+  a record for each line it takes in. Every other set, such as `desks`,
+  is offered and never applied.
+
+### Exceptions
+
+With a standard, the hub is the estate's one authoritative store of
+exceptions. An exception bends one line on the things it names; trellis
+sets it aside on every rule that checks the line. A thing is a subject's
+key as the board shows it, or the key, `#`, and text the finding's detail
+holds, to bend the line on one finding only, as a waiver's `match` does:
+
+```markdown
+---
+line: ACME-3001
+covers:
+  scope: organization:acme
+  things: ["github/acme/app/v1#GET /v1/builds is gone"]
+safeguard: The route's one caller ships in the same release.
+ends: 2026-12-14
+---
+
+The route listed jobs the build system no longer has.
+```
+
+An exception that names no thing does not count, and the board says so.
+It ends as its last day ends, its safeguard is the control that stands in
+until then, and it is still held to `waivers.max_days`.
+
+A waiver from any other store (a waiver file, the catalog's list, a policy
+engine's exemptions) counts only while an exception for the same rule and
+subject, ending the same day, stands behind it. The end may fall during
+the exception's last day or at the next midnight, so an engine's
+exemption written from the exception with the same end agrees. Every
+other waiver is listed with why it does not count. Without a standard, no
+store is above another.
+
 ## Configuration
 
 One file, read from `-config` or `TRELLIS_CONFIG`. `${NAME}` is read from
@@ -604,8 +693,9 @@ sign_in:
   roles: [Viewer]            # empty admits anyone the proxy signed in
 packs:
   dir: /etc/trellis/packs    # the estate's own packs and its tuning.yaml
-  on: [security, telemetry, build, interfaces, catalog]
+  on: [security, telemetry, build, interfaces, catalog]   # only with no standard
   rollup: { security: { mode: worst } }   # a pack's own rollup
+# standard: { url, token, scope }   # The standard, above: then the edition says which packs are on
 rollup: { mode: share, green: 95, amber: 80 }  # or worst, the default
 deadlines: { critical: 7d, high: 30d, medium: 90d, low: 180d }
 owners:                      # CEL per kind over the facts and linked; "*" for the rest
@@ -737,6 +827,10 @@ go tool pprof -top http://127.0.0.1:6060/debug/pprof/heap
 ```
 
 Or run the binary: `trellis check -packs interfaces -match 'myapp-v*'`.
+An estate that keeps a standard adds `-standard https://vantage.example.org
+-scope organization:acme`, with a viewer's token in `$VANTAGE_TOKEN`: the
+packs are then the scope's edition, `-packs` picks among them, and a
+waiver in `trellis.waivers.yaml` counts only with an exception behind it.
 `-packs-dir` names the estate's packs folder, so the check reads the same
 packs and `tuning.yaml` the board does. An open finding at or over
 `-fail-on` fails the job. An announced rule's finding prints as `soon`
@@ -1135,7 +1229,8 @@ per pillar, `trellis.source.run` by source and outcome,
 `trellis.source.duration`, `trellis.refresh.age`, `trellis.push`,
 `trellis.browser.batches`,
 `trellis.judgments` by outcome (`no_one`, `people`, `refused`, `failed`),
-`trellis.judge.duration`,
+`trellis.judge.duration`, `trellis.standard.install` by outcome
+(`installed`, `refused`, `unread`),
 `trellis.build_info`, `http.server.request.duration`, and the process's
 `process.cpu.time` and `process.memory.usage`. A rule that does not count
 yet, drafted or announced, is never in a finding count. At start, trellis

@@ -22,8 +22,28 @@ import (
 	"github.com/orchard-suite/trellis/internal/sources/repo"
 	"github.com/orchard-suite/trellis/internal/sources/telemetry"
 	"github.com/orchard-suite/trellis/internal/sources/telemetry/probe"
+	"github.com/orchard-suite/trellis/internal/sources/vantage"
 	"github.com/orchard-suite/trellis/internal/sources/waivers"
+	"github.com/orchard-suite/trellis/internal/standard"
 )
+
+// only is the installed set with just the packs on names, in order; all of
+// them when on is empty. A name the edition does not switch on is an
+// error, so a pipeline never gates on a pack the standard turned off.
+func only(set *pack.Set, on []string) (*pack.Set, error) {
+	if len(on) == 0 {
+		return set, nil
+	}
+	out := &pack.Set{Params: set.Params, Lines: set.Lines}
+	for _, id := range on {
+		p, ok := set.Pack(id)
+		if !ok {
+			return nil, fmt.Errorf("-packs names %s, which the standard's edition does not switch on", id)
+		}
+		out.Packs = append(out.Packs, p)
+	}
+	return out, nil
+}
 
 // waiverFile is where check looks for waivers in the app's folder when
 // -waivers names none.
@@ -63,6 +83,8 @@ func runCheck(args []string) error {
 	tempo := fs.String("tempo", os.Getenv("TEMPO_URL"), "the Tempo to read")
 	window := fs.Duration("window", probe.DefaultOptions.Window, "how far back the telemetry probes look")
 	waiverPath := fs.String("waivers", "", "a waiver file; "+waiverFile+" in -dir when it is there")
+	hub := fs.String("standard", "", "a Vantage hub whose standard to judge by and whose exceptions alone count, read with $VANTAGE_TOKEN")
+	scope := fs.String("scope", "estate", "with -standard, the scope whose edition the packs come from")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -79,12 +101,41 @@ func runCheck(args []string) error {
 			on = append(on, p)
 		}
 	}
-	set, err := pack.Load(trellis.Packs(), *packsDir, on)
-	if err != nil {
-		return err
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
 	log := obs.NewLogger(io.Discard, meter.Service, version, obs.ParseLevel("info"))
 	srcs := []sources.Named{{Name: "repo", Type: "repo", Source: &repo.Source{Dir: *dir, Base: *base, Match: *match, Log: log}}}
+	var set *pack.Set
+	authority := ""
+	if *hub == "" {
+		var err error
+		if set, err = pack.Load(trellis.Packs(), *packsDir, on); err != nil {
+			return err
+		}
+	} else {
+		token := os.Getenv("VANTAGE_TOKEN")
+		if token == "" {
+			return fmt.Errorf("-standard reads the hub with $VANTAGE_TOKEN, which is empty")
+		}
+		client := standard.NewClient(*hub, token)
+		lib, err := library(*packsDir)
+		if err != nil {
+			return err
+		}
+		ed, err := client.Edition(ctx, *scope)
+		if err != nil {
+			return fmt.Errorf("standard %s: %w", *scope, err)
+		}
+		in, err := lib.Install(ed)
+		if err != nil {
+			return fmt.Errorf("standard %s: %w", *scope, err)
+		}
+		if set, err = only(in.Set, on); err != nil {
+			return err
+		}
+		srcs = append(srcs, sources.Named{Name: vantage.Name, Type: vantage.Name, Source: &vantage.Source{Client: client}})
+		authority = vantage.Name
+	}
 	if *waiverPath == "" {
 		if _, err := os.Stat(filepath.Join(*dir, waiverFile)); err == nil {
 			*waiverPath = filepath.Join(*dir, waiverFile)
@@ -99,14 +150,12 @@ func runCheck(args []string) error {
 		}
 		srcs = append(srcs, sources.Named{Name: "telemetry", Type: "telemetry", Source: telemetry.New(*decl, telemetry.Stores(*prom, *loki, *tempo), probe.Options{Window: *window}, "", log)})
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
 	e := estate.New(time.Now().UTC())
 	rep := checkReport{FailOn: floor, CheckedAt: e.Now}
 	for _, s := range srcs {
 		rep.Runs = append(rep.Runs, sources.Collect(ctx, s, e))
 	}
-	ev := judge.Evaluate(e, set, judge.Options{Stage: pack.Check, Params: judge.Merge(set)})
+	ev := judge.Evaluate(e, set, judge.Options{Stage: pack.Check, Params: judge.Merge(set), Exceptions: authority})
 	rep.Packs, rep.Findings, rep.Subjects, rep.Waivers = ev.Packs, ev.Findings, ev.Subjects, ev.Waivers
 	for _, wv := range ev.Waivers {
 		if wv.Status == judge.WaiverRejected {

@@ -17,12 +17,17 @@ const (
 	Mitigated Category = "mitigated"
 )
 
-// Waiver is an exception a person granted to one rule on one subject. It
+// Waiver is an exception a person granted to one rule, or one line of the
+// estate's standard, on one subject. It
 // counts only while it is valid: it names a rule, a subject, a reason, and
 // an owner, and it ends. An accepted risk ends on its expiry; a mitigated
 // one names the control that stands in for the rule and ends at its review.
 type Waiver struct {
-	Rule     string   `json:"rule"`
+	Rule string `json:"rule"`
+	// Line is the line of the standard it bends, when it bends a line and
+	// not one rule: the judge sets it aside on every rule that checks the
+	// line, each as a waiver of its own.
+	Line     string   `json:"line,omitempty"`
 	Subject  string   `json:"subject"`
 	Reason   string   `json:"reason"`
 	Owner    string   `json:"owner"`

@@ -31,6 +31,7 @@ type Metrics struct {
 	pushes     metric.Int64Counter
 	judgments  metric.Int64Counter
 	judgeTime  metric.Float64Histogram
+	installs   metric.Int64Counter
 
 	mu        sync.Mutex
 	last      *judge.Evaluation
@@ -53,6 +54,9 @@ func New() (*Metrics, error) {
 		return nil, err
 	}
 	if out.judgments, err = m.Int64Counter("trellis.judgments", metric.WithDescription("Changes the judge answered or refused, by outcome: no_one, people, refused, or failed.")); err != nil {
+		return nil, err
+	}
+	if out.installs, err = m.Int64Counter("trellis.standard.install", metric.WithDescription("Installs of the standard's edition, by outcome: installed, refused, or unread.")); err != nil {
 		return nil, err
 	}
 	if out.judgeTime, err = m.Float64Histogram("trellis.judge.duration", metric.WithUnit("s"), metric.WithDescription("How long the judge took to answer one change, proof reads included.")); err != nil {
@@ -197,6 +201,16 @@ func (m *Metrics) Refreshed(ev *judge.Evaluation, runs []sources.Run, at time.Ti
 // Push counts one push of findings by outcome.
 func (m *Metrics) Push(ctx context.Context, outcome string) {
 	m.pushes.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
+
+// Installed counts one try to install the standard's edition: installed,
+// refused (a pin matched no pack or a pack's cases failed), or unread (the
+// hub did not answer).
+func (m *Metrics) Installed(ctx context.Context, outcome string) {
+	if m == nil {
+		return
+	}
+	m.installs.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 // Judged counts one change the judge answered (its route, no_one or

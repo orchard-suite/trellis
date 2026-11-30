@@ -1,0 +1,242 @@
+package standard
+
+import (
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/orchard-suite/trellis/internal/pack"
+	"github.com/orchard-suite/trellis/internal/packtest"
+)
+
+// Library is every pack trellis can install: the built-in packs with their
+// fixtures, the estate's packs folder with its tuning and its fixtures in
+// testdata, and the built-in sets.
+type Library struct {
+	builtin fs.FS
+	dir     string
+	sets    []*Set
+	// fixtures are the built-in packs' cases, and local the folder's.
+	fixtures, local []*packtest.Fixtures
+}
+
+// NewLibrary reads the fixtures once; the packs are read at each install,
+// so an install takes the folder as it is then.
+func NewLibrary(builtin, fixtures fs.FS, dir string, sets []*Set) (*Library, error) {
+	l := &Library{builtin: builtin, dir: dir, sets: sets}
+	paths, err := fs.Glob(fixtures, "*.yaml")
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		raw, err := fs.ReadFile(fixtures, path)
+		if err != nil {
+			return nil, err
+		}
+		f, err := packtest.Parse(raw, "built in: "+path)
+		if err != nil {
+			return nil, err
+		}
+		l.fixtures = append(l.fixtures, f)
+	}
+	if dir != "" {
+		local, err := filepath.Glob(filepath.Join(dir, "testdata", "*.yaml"))
+		if err != nil {
+			return nil, err
+		}
+		sort.Strings(local)
+		for _, path := range local {
+			f, err := packtest.Read(path)
+			if err != nil {
+				return nil, err
+			}
+			l.local = append(l.local, f)
+		}
+	}
+	return l, nil
+}
+
+// Sets are the built-in sets.
+func (l *Library) Sets() []*Set { return l.sets }
+
+// Baseline is the set a new estate starts with.
+func (l *Library) Baseline() *Set {
+	for _, s := range l.sets {
+		if s.Baseline {
+			return s
+		}
+	}
+	return &Set{}
+}
+
+// Installed is the pack set an edition made.
+type Installed struct {
+	Set *pack.Set
+	// Edition is the edition installed, as scope@version; "" when the
+	// scope has none and the baseline set alone is judged.
+	Edition string
+	Hash    string
+	// Baseline are the baseline set's packs judged because the edition
+	// pins none of them: the set adopted at the top scope by default.
+	Baseline []string
+}
+
+// Install makes the pack set ed says: each pack it pins and switches on,
+// matched by id, version, and hash to a pack trellis has, with the
+// parameters the pin sets laid over the folder's tuning; and every pack of
+// the baseline set the edition does not pin. Each pack is held to its
+// fixtures first: its failing, passing, and no-data cases. A pin no pack matches, a line whose checked_by names
+// nothing, or a pack whose cases fail refuses the whole edition, so the
+// caller keeps the set it had. ed may be nil: a scope with no edition yet
+// is judged by the baseline set.
+func (l *Library) Install(ed *Edition) (*Installed, error) {
+	var pins []Pin
+	out := &Installed{}
+	if ed != nil {
+		pins = ed.Packs
+		out.Edition, out.Hash = ed.Ref(), ed.Hash
+	}
+	pinned := map[string]Pin{}
+	var ids []string
+	for _, p := range pins {
+		if _, dup := pinned[p.Pack]; dup {
+			return nil, fmt.Errorf("the edition pins pack %s twice", p.Pack)
+		}
+		pinned[p.Pack] = p
+		if p.On {
+			ids = append(ids, p.Pack)
+		}
+	}
+	for _, id := range l.Baseline().Packs {
+		if _, ok := pinned[id]; !ok {
+			ids = append(ids, id)
+			out.Baseline = append(out.Baseline, id)
+		}
+	}
+	set := &pack.Set{Params: map[string]map[string]any{}}
+	if len(ids) > 0 {
+		var err error
+		if set, err = pack.Load(l.builtin, l.dir, ids); err != nil {
+			return nil, err
+		}
+		if set.Params == nil {
+			set.Params = map[string]map[string]any{}
+		}
+	}
+	for _, pin := range pins {
+		if !pin.On {
+			continue
+		}
+		p, _ := set.Pack(pin.Pack)
+		if p.Version != pin.Version || p.Hash != pin.Hash {
+			return nil, fmt.Errorf("the edition pins %s@%s %s, and trellis has %s@%s %s (%s)", pin.Pack, pin.Version, pin.Hash, p.ID, p.Version, p.Hash, p.Source)
+		}
+		if len(pin.Parameters) > 0 {
+			merged := map[string]any{}
+			for k, v := range set.Params[pin.Pack] {
+				merged[k] = v
+			}
+			for k, v := range pin.Parameters {
+				if _, known := p.Params[k]; !known {
+					return nil, fmt.Errorf("the edition sets parameter %s of pack %s, which has no such parameter", k, pin.Pack)
+				}
+				merged[k] = v
+			}
+			set.Params[pin.Pack] = merged
+		}
+	}
+	// A built-in pack's cases are written to its defaults, as trellis's own
+	// tests hold them; the estate's own packs' cases to the estate's
+	// tuning, as trellis test holds them.
+	var problems []string
+	for _, p := range set.Packs {
+		files := l.local
+		one := &pack.Set{Packs: []*pack.Pack{p}, Params: map[string]map[string]any{p.ID: set.Params[p.ID]}}
+		if strings.HasPrefix(p.Source, "built in") {
+			files = l.fixtures
+			one.Params = nil
+		}
+		for _, problem := range packtest.Run(one, packtest.Of(p, files)) {
+			problems = append(problems, p.ID+": "+problem)
+		}
+	}
+	if len(problems) > 0 {
+		const most = 5
+		more := ""
+		if len(problems) > most {
+			more = fmt.Sprintf("; and %d more", len(problems)-most)
+			problems = problems[:most]
+		}
+		return nil, fmt.Errorf("pack cases fail: %s%s", strings.Join(problems, "; "), more)
+	}
+	lines, err := l.lines(set, ed, pinned, out.Baseline)
+	if err != nil {
+		return nil, err
+	}
+	set.Lines = lines
+	out.Set = set
+	return out, nil
+}
+
+// lines are the lines each rule checks: the edition's, and, for a rule of
+// a pack a built-in set brought that no edition line checks, the set's own
+// line, until the estate adopts it.
+func (l *Library) lines(set *pack.Set, ed *Edition, pinned map[string]Pin, baseline []string) (map[string][]pack.Line, error) {
+	out := map[string][]pack.Line{}
+	add := func(rule string, ln pack.Line) {
+		for _, have := range out[rule] {
+			if have.Ref == ln.Ref {
+				return
+			}
+		}
+		out[rule] = append(out[rule], ln)
+	}
+	if ed != nil {
+		for _, ln := range ed.Lines {
+			for _, c := range ln.CheckedBy {
+				rules, err := set.Checked(c)
+				if err != nil {
+					return nil, fmt.Errorf("line %s: %w", ln.Ref, err)
+				}
+				for _, r := range rules {
+					add(r, pack.Line{Ref: ln.Ref, Text: ln.Text, Binding: ln.Binding, From: ed.Ref()})
+				}
+			}
+		}
+	}
+	fromSet := map[string]bool{}
+	for _, id := range baseline {
+		fromSet[id] = true
+	}
+	for id, pin := range pinned {
+		if pin.On && pin.Origin == "starter" {
+			fromSet[id] = true
+		}
+	}
+	adopted := map[string]bool{}
+	for r := range out {
+		adopted[r] = true
+	}
+	for _, s := range l.sets {
+		for _, sl := range s.Lines {
+			for _, c := range sl.CheckedBy {
+				id, _, _ := strings.Cut(c, ".")
+				if !fromSet[id] || !contains(s.Packs, id) {
+					continue
+				}
+				rules, err := set.Checked(c)
+				if err != nil {
+					return nil, fmt.Errorf("set %s line %s: %w", s.ID, sl.ID, err)
+				}
+				for _, r := range rules {
+					if !adopted[r] {
+						add(r, pack.Line{Ref: s.Ref(sl), Text: sl.Line, Binding: sl.Binding, From: s.ID + " set"})
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}

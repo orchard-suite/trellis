@@ -21,8 +21,29 @@ import (
 	"github.com/orchard-suite/trellis/internal/meter"
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/sources"
+	"github.com/orchard-suite/trellis/internal/standard"
 	"github.com/orchard-suite/trellis/internal/trend"
 )
+
+// Packs gives the packs a pass judges with, before the ones sources bring:
+// a fixed set, or the standard's edition as installed.
+type Packs interface {
+	// Packs is the set for a pass that starts now.
+	Packs(ctx context.Context) *pack.Set
+	// Current is the set in force, without reading anything.
+	Current() *pack.Set
+}
+
+// Fixed is a set of packs that never changes.
+type Fixed struct{ Set *pack.Set }
+
+func (f Fixed) Packs(context.Context) *pack.Set { return f.Set }
+func (f Fixed) Current() *pack.Set              { return f.Set }
+
+// Standing is a Packs that says where the estate's standard stands.
+type Standing interface {
+	Status() standard.Status
+}
 
 // Snapshot is one pass over the estate.
 type Snapshot struct {
@@ -33,6 +54,9 @@ type Snapshot struct {
 	// Packs are the packs the pass judged with: the estate's, and the ones
 	// sources brought.
 	Packs *pack.Set `json:"-"`
+	// Standard is where the estate's standard stood for the pass; nil when
+	// the board reads none.
+	Standard *standard.Status `json:"standard,omitempty"`
 	// Events are what changed since the pass before; none on the first.
 	Events []Event `json:"events"`
 	// Trends are what history knew after this pass was recorded; nil with
@@ -68,7 +92,7 @@ type Sink struct {
 // Board is the scheduler and the latest snapshot.
 type Board struct {
 	sources []sources.Named
-	packs   *pack.Set
+	packs   Packs
 	opts    judge.Options
 	metrics *meter.Metrics
 	sinks   []Sink
@@ -105,7 +129,7 @@ type brought struct {
 // New makes a board over sources, run in the order given: the catalog
 // first, then the ones that add facts to what it found. opts are the
 // estate's positions; the board fills Stage, FirstSeen, and Written.
-func New(srcs []sources.Named, packs *pack.Set, opts judge.Options, metrics *meter.Metrics, log *slog.Logger, sinks ...Sink) *Board {
+func New(srcs []sources.Named, packs Packs, opts judge.Options, metrics *meter.Metrics, log *slog.Logger, sinks ...Sink) *Board {
 	opts.Stage = pack.Board
 	opts.Written = Written(srcs)
 	return &Board{sources: srcs, packs: packs, opts: opts, metrics: metrics, sinks: sinks, log: log, firstSeen: map[string]time.Time{}, brought: map[string]brought{}}
@@ -175,7 +199,7 @@ func (b *Board) Packs() *pack.Set {
 	if snap := b.Latest(); snap != nil && snap.Packs != nil {
 		return snap.Packs
 	}
-	return b.packs
+	return b.packs.Current()
 }
 
 // Options are the positions the board judges with.
@@ -310,6 +334,10 @@ func (b *Board) pass(ctx context.Context) *Snapshot {
 	b.mu.Unlock()
 
 	snap := &Snapshot{RefreshedAt: started, Took: time.Since(started), Runs: runs, Evaluation: ev, Packs: set}
+	if st, ok := b.packs.(Standing); ok {
+		status := st.Status()
+		snap.Standard = &status
+	}
 	if prev != nil {
 		snap.Events = Diff(prev.Evaluation, ev)
 	}
@@ -378,7 +406,7 @@ func (b *Board) passPacks(ctx context.Context, now time.Time) *pack.Set {
 		}
 		more = append(more, br.packs...)
 	}
-	set, refused := b.packs.With(more)
+	set, refused := b.packs.Packs(ctx).With(more)
 	for _, err := range refused {
 		b.log.ErrorContext(ctx, "brought pack refused", "error", err)
 	}

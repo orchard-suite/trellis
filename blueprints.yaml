@@ -27,6 +27,7 @@ blueprints:
       rule: { type: string, chip: true, description: The rule id, such as image.cve-kev., overridable: false }
       pack: { type: string, chip: true, description: The rulebook the rule is in., overridable: false }
       standard: { type: string, title: Standard rule, description: The rule of the platform standard this one enforces., overridable: false }
+      line: { type: string, title: Line, description: "The lines of the estate's standard the rule checks, by citation: a record's, or a built-in set's until the estate adopts it.", overridable: false }
       controls: { type: array, title: Controls, description: "The outside frameworks' controls the rule covers, as framework:control.", overridable: false }
       tier: { type: string, chip: true, description: The pack tier the rule belongs to., overridable: false }
       severity: { type: enum, values: [critical, high, medium, low], chip: true, overridable: false }
@@ -130,6 +131,7 @@ blueprints:
       kind: { type: string, chip: true, title: Subject kind, overridable: false }
       severity: { type: enum, values: [critical, high, medium, low], chip: true, overridable: false }
       standard: { type: string, title: Standard rule, description: The rule of the platform standard this one enforces., overridable: false }
+      line: { type: string, title: Line, description: "The lines of the estate's standard the rule checks, by citation: a record's, or a built-in set's until the estate adopts it.", overridable: false }
       controls: { type: array, title: Controls, description: "The outside frameworks' controls the rule covers, as framework:control.", overridable: false }
       tier: { type: string, chip: true, description: The pack tier the rule belongs to., overridable: false }
       status: { type: enum, values: [counted, announced, draft], chip: true, colors: { counted: green, announced: yellow, draft: grey }, description: "counted, announced (counts from a later day), or draft (judged, never counted).", overridable: false }
@@ -151,9 +153,11 @@ blueprints:
     group: Operations
     icon: shield_check
     description: >
-      One waiver trellis weighed, from any store: a waiver file in git, the catalog's own waiver
-      list, or a policy engine's exemptions. It says whether the waiver counts and, when not, why:
-      a waiver counts only with a reason, an owner, and an end within the estate's limit. Keyed by
+      One waiver trellis weighed, from any store: the standard's exceptions, a waiver file in git,
+      the catalog's own waiver list, or a policy engine's exemptions. It says whether the waiver
+      counts and, when not, why: a waiver counts only with a reason, an owner, and an end within
+      the estate's limit, and, when the estate keeps a standard, only with an exception there
+      that ends the same day. Keyed by
       store/rule/subject. Written by trellis every refresh.
     canvas: { default: hidden }
     lifecycle: { grace: { runs: 2, duration: 1h } }
@@ -171,6 +175,7 @@ blueprints:
       review_at: { type: datetime, title: Review, overridable: false }
       granted_at: { type: datetime, title: Granted, overridable: false }
       match: { type: string, description: "The text a finding's detail must hold for it to be covered, when it names one.", overridable: false }
+      line: { type: string, title: Line, description: "The line of the estate's standard it bends, when it is an exception to a line.", overridable: false }
       source: { type: string, chip: true, description: The store trellis read it from., overridable: false }
       id: { type: string, title: Granted as, description: "Its id where it was granted, such as a policy engine's exemption id.", overridable: false }
       covers: { type: number, description: Findings it sets aside now., overridable: false }

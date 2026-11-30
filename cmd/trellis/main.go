@@ -17,17 +17,21 @@ var version = "dev"
 const usage = `trellis: one judge over an estate's standards.
 
   trellis serve [-config trellis.config.yaml]
-        the board: every pack the config switches on, judged on a schedule
+        the board: every pack the standard's edition, or the config, switches
+        on, judged on a schedule
   trellis once  [-config trellis.config.yaml] [-packs-dir drafts/]
         one pass of the board, printed; -packs-dir tries packs on the real
         estate before they are switched on
   trellis check [-dir .] [-packs interfaces,build] [-packs-dir dir]
                 [-base ref|none] [-match 'app-v*'] [-fail-on high] [-json]
+                [-standard URL -scope id]
                 [-declaration trellis.yaml -prometheus URL -loki URL -tempo URL]
         judges a repository checkout with the same packs: its tree, the
         APIs its orrery.yaml offers with what changed since the latest
         release tag, and, given a declaration and the stores, its telemetry.
-        Exits 1 when a finding is at least as bad as -fail-on.
+        Exits 1 when a finding is at least as bad as -fail-on. With
+        -standard, a Vantage hub read with $VANTAGE_TOKEN, the packs are its
+        scope's edition and its exceptions are the only ones that count.
   trellis refresh [-control 127.0.0.1:8082] [-timeout 20m]
         asks the running board for a pass now, on its control port, and
         waits for it and its sends; exits 1 when a source or a sink failed.
@@ -46,6 +50,10 @@ const usage = `trellis: one judge over an estate's standards.
   trellis test  [-packs-dir dir] [-fixtures file]
         holds an estate's packs to their fixtures: a failing, a passing,
         and a no-data case for every rule
+  trellis sets  [-json]
+        trellis's built-in sets: each line with the rules that check it, and
+        each pack pinned by version and hash with its parameters, as an
+        estate adopts them into its standard
   trellis schema    the JSON Schema of a telemetry declaration
   trellis version
 `
@@ -71,6 +79,8 @@ func main() {
 		err = runReplay(os.Args[2:])
 	case "test":
 		err = runTest(os.Args[2:])
+	case "sets":
+		err = runSets(os.Args[2:])
 	case "schema":
 		_, err = os.Stdout.Write(declaration.Schema)
 	case "version":

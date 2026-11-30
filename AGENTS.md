@@ -46,7 +46,9 @@ never restate it.
   `telemetry` (declarations, the probes, and the store clients), `keyvault`,
   `azure_graph`, `azure_policy` (Azure Policy's rules, verdicts, and
   exemptions, passed through),
-  `command`, `waivers` (a waiver file in git), `graft` (a request desk's
+  `command`, `waivers` (a waiver file in git), `vantage` (a Vantage hub's
+  exceptions, the authoritative store; the board makes it from the
+  `standard` settings, not from a source node), `graft` (a request desk's
   program file, and the hub actions and runners it names, through the
   catalog adapter's client), and `repo` (a checkout, for `check`). Shaping is a pure
   function beside the reads, so tests feed it fixtures. `internal/azure`
@@ -64,6 +66,19 @@ never restate it.
   pass's set from the snapshot, never one fixed at start. A brought rule's
   check reads the engine's verdict and nothing else; one engine per
   property, so an estate deletes its own rule once the engine judges it.
+- `internal/standard` is the estate's standard in a Vantage hub: the
+  client for its REST API, the built-in sets (`sets/`, embedded by
+  `trellis.go`), and the install. An install matches each pin of a
+  scope's edition to a pack body by id, version, and `pack.Hash`, adds the
+  baseline set's packs the edition does not pin, runs every pack's
+  fixtures, and gives the set with the line each rule checks
+  (`pack.Set.Lines`); anything wrong refuses the whole edition, and the
+  `Installer` keeps the one in force. The board takes its packs from a
+  `board.Packs`: the installer, or `board.Fixed` with no standard. The
+  judge names the authoritative store of exceptions in
+  `judge.Options.Exceptions`; a waiver from any other store counts only
+  with one from it behind it, and a waiver that names a `Line` is set
+  aside on every rule that checks the line.
 - `internal/gate` is the judge of one change handed in: a platform kit
   change statement made into gate subjects (the change, each effect, each
   unknown part), each effect's proof read from Annals by key before the
@@ -77,7 +92,12 @@ never restate it.
   fences are the judge's code, not a pack's rules. The judge's limit,
   `gate.Limit`, comes from `BenchmarkJudge` at the scale target: rerun it
   and update the number in `README.md` when the judgment changes.
-- `packs/` are the built-in packs, embedded by `trellis.go`. A rule names
+- `sets/` are the built-in sets: lines of best practice, each checked by
+  a pack, a `pack.tier`, or a `pack.rule`, and the packs they need.
+  Exactly one is the baseline, which a new estate is judged by.
+  `internal/standard` holds every set to the built-in packs.
+- `packs/` are the built-in packs, embedded by `trellis.go` with their
+  fixtures, which an install runs. A rule names
   the platform standard rule it enforces and its pillar.
   `packs/testdata/<pack>.yaml` gives every rule a failing, a passing, and
   a no-data subject; `trellis_test.go` fails for a rule without them, or
@@ -156,7 +176,12 @@ never restate it.
   (the telemetry source's `labels`), never code.
 - A waiver always ends and always has an owner; one without them does not
   count, nor does one longer than the estate allows. Never add an ignore
-  list or a way to mute a rule.
+  list or a way to mute a rule. With a standard, the hub's exceptions are
+  the only authority: never let another store's waiver count without one.
+- Which packs are on, and with what parameters, is the standard's edition
+  when the estate keeps one, never a setting beside it. A new pack id in
+  a set must exist as a built-in pack; changing a pack file changes its
+  hash, so an estate re-pins it in its standard.
 - No real names, emails, or hosts of people in fixtures; `example.test` and
   `user@example.com`.
 - Never let a header set identity on the machine door, never admit a

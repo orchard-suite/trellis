@@ -205,3 +205,22 @@ func TestMachineDoorAddress(t *testing.T) {
 		t.Fatal("two addresses for one door are refused")
 	}
 }
+
+func TestTheStandardSaysWhichPacksAreOn(t *testing.T) {
+	t.Setenv("TEST_ORRERY_TOKEN", "tok")
+	t.Setenv("TEST_VANTAGE_TOKEN", "vtok")
+	withStandard := strings.Replace(sample, "  on: [security, interfaces]\n", "", 1) + "standard:\n  url: https://vantage.example.test\n  token: ${TEST_VANTAGE_TOKEN}\n"
+	c, err := Parse([]byte(withStandard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Standard.Token != "vtok" || c.Standard.Scope != "estate" {
+		t.Errorf("standard %+v, want the token from the environment and the estate's scope", c.Standard)
+	}
+	if _, err := Parse([]byte(sample + "standard:\n  url: https://vantage.example.test\n  token: ${TEST_VANTAGE_TOKEN}\n")); err == nil || !strings.Contains(err.Error(), "packs.on") {
+		t.Errorf("packs.on beside a standard was taken: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(withStandard, "${TEST_VANTAGE_TOKEN}", "plain-text-token", 1))); err == nil || !strings.Contains(err.Error(), "standard.token") {
+		t.Errorf("a token written as text was taken: %v", err)
+	}
+}

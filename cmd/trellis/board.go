@@ -81,10 +81,11 @@ func runBoard(path, extraPacks string, once bool) error {
 	if err != nil {
 		return fail(err)
 	}
-	set, err := loadPacks(cfg.Packs, extraPacks)
+	packs, exceptions, err := estatePacks(ctx, cfg, extraPacks, metrics, log)
 	if err != nil {
 		return fail(err)
 	}
+	set := packs.Current()
 	opts, err := cfg.Options(judge.Merge(set))
 	if err != nil {
 		return fail(err)
@@ -92,6 +93,16 @@ func runBoard(path, extraPacks string, once bool) error {
 	srcs, err := buildSources(cfg, log)
 	if err != nil {
 		return fail(err)
+	}
+	if exceptions != nil {
+		for _, s := range srcs {
+			if s.Name == exceptions.Name {
+				return fail(fmt.Errorf("a source is named %s, the name the standard's exceptions take; give it another", s.Name))
+			}
+		}
+		srcs = append(srcs, *exceptions)
+		opts.Exceptions = exceptions.Name
+		log.Info("the standard is read from vantage", "url", cfg.Standard.URL, "scope", cfg.Standard.Scope)
 	}
 
 	var sinks []board.Sink
@@ -111,7 +122,7 @@ func runBoard(path, extraPacks string, once bool) error {
 		}
 		sinks = append(sinks, board.Sink{Name: "webhook", Push: webhook.New(w.URL, w.Token, cfg.Estate, metrics, log).Push})
 	}
-	b := board.New(srcs, set, opts, metrics, log, sinks...)
+	b := board.New(srcs, packs, opts, metrics, log, sinks...)
 	for _, u := range board.Unwritten(set, board.Written(srcs)) {
 		log.Warn("rule reads facts no source writes; it can only answer no data", "rule", u.Rule, "facts", strings.Join(u.Facts, ","))
 	}
@@ -191,11 +202,11 @@ func runBoard(path, extraPacks string, once bool) error {
 	for _, s := range srcs {
 		names = append(names, s.Name)
 	}
-	packs := make([]string, 0, len(set.Packs))
+	on := make([]string, 0, len(set.Packs))
 	for _, p := range set.Packs {
-		packs = append(packs, p.ID+"@"+p.Version)
+		on = append(on, p.Ref())
 	}
-	log.Info("trellis started", "estate", cfg.Estate, "public_url", cfg.PublicURL, "sources", strings.Join(names, ","), "packs", strings.Join(packs, ","), "refresh_interval", time.Duration(cfg.Refresh).String(), "machine", cfg.Listen.Machine, "callers", len(callers), "control", cfg.Listen.Control)
+	log.Info("trellis started", "estate", cfg.Estate, "public_url", cfg.PublicURL, "sources", strings.Join(names, ","), "packs", strings.Join(on, ","), "refresh_interval", time.Duration(cfg.Refresh).String(), "machine", cfg.Listen.Machine, "callers", len(callers), "control", cfg.Listen.Control)
 
 	select {
 	case <-ctx.Done():
@@ -287,23 +298,6 @@ func newJudge(cfg *config.Config, extra string, log *slog.Logger) (*judgeOf, err
 		return nil, err
 	}
 	return out, nil
-}
-
-// loadPacks reads the built-in packs and the estate's with its tuning,
-// and, for a trial, adds a folder more, whose packs are switched on too.
-func loadPacks(p config.Packs, extra string) (*pack.Set, error) {
-	set, err := pack.Load(trellis.Packs(), p.Dir, p.On)
-	if err != nil {
-		return nil, err
-	}
-	if extra != "" {
-		trial, err := pack.Load(os.DirFS(extra), "", nil)
-		if err != nil {
-			return nil, err
-		}
-		set.Add(trial)
-	}
-	return set, nil
 }
 
 // linked is every list a catalog source maps that its hub has now, which a

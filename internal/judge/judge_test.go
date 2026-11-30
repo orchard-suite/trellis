@@ -578,3 +578,79 @@ func TestARuleThatReadsAFactNoSourceWritesIsNamed(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExceptionToALineCoversEveryRuleThatChecksIt(t *testing.T) {
+	now := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	e := estate.New(now)
+	_ = e.Writer("src").Subject("image", "a", "a").Set("scan", map[string]any{"kev": 1, "age": 99})
+	ends := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	e.Writer("vantage").AddWaivers([]estate.Waiver{
+		{Line: "ACME-3001", Subject: "a", Reason: "replaced next week", Owner: "o", ExpiresAt: ends},
+		{Line: "ACME-3999", Subject: "a", Reason: "a line nothing checks", Owner: "o", ExpiresAt: ends},
+	})
+	s := set(t, security)
+	line := pack.Line{Ref: "ACME-3001", Text: "Images stay safe.", From: "acme@1"}
+	s.Lines = map[string][]pack.Line{"image.kev": {line}, "image.fresh": {line}}
+	o := board(s)
+	o.Exceptions = "vantage"
+	ev := Evaluate(e, s, o)
+	if wv := ev.In(Waived); len(wv) != 2 || len(ev.Open()) != 0 {
+		t.Fatalf("waived %+v open %+v, want both rules of the line set aside", wv, ev.Open())
+	}
+	if f := byKey(ev)["image.kev/a"]; len(f.Lines) != 1 || f.Lines[0].Ref != "ACME-3001" {
+		t.Errorf("the finding names lines %+v, want ACME-3001", f.Lines)
+	}
+	var rejected []string
+	for _, v := range ev.Waivers {
+		if v.Status == WaiverRejected {
+			rejected = append(rejected, v.Problem)
+		}
+	}
+	if len(rejected) != 1 || !strings.Contains(rejected[0], "ACME-3999") {
+		t.Errorf("rejected %v, want the line nothing checks", rejected)
+	}
+	for _, st := range ev.Rules {
+		if len(st.Lines) != 1 {
+			t.Errorf("rule %s names lines %+v", st.Rule, st.Lines)
+		}
+	}
+}
+
+func TestAnotherStoresWaiverCountsOnlyWithAnExceptionThatEndsTheSameDay(t *testing.T) {
+	now := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	e := estate.New(now)
+	w := e.Writer("src")
+	for _, k := range []string{"a", "b", "c"} {
+		_ = w.Subject("image", k, k).Set("scan", map[string]any{"kev": 1, "age": 1})
+	}
+	// The exception's last day is 30 November: it stops at the start of
+	// 1 December, the instant a policy engine's exemption names.
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	e.Writer("vantage").AddWaivers([]estate.Waiver{
+		{Line: "ACME-3001", Subject: "a", Reason: "r", Owner: "o", ExpiresAt: end},
+		{Line: "ACME-3001", Subject: "b", Reason: "r", Owner: "o", ExpiresAt: end},
+	})
+	e.Writer("azure_policy").AddWaivers([]estate.Waiver{
+		{Rule: "image.kev", Subject: "a", Reason: "r", Owner: "o", ExpiresAt: end.Add(-time.Second)},
+		{Rule: "image.kev", Subject: "b", Reason: "r", Owner: "o", ExpiresAt: end.AddDate(0, 0, 30)},
+		{Rule: "image.kev", Subject: "c", Reason: "r", Owner: "o", ExpiresAt: end},
+	})
+	s := set(t, security)
+	s.Lines = map[string][]pack.Line{"image.kev": {{Ref: "ACME-3001"}}}
+	o := board(s)
+	o.Exceptions = "vantage"
+	got := map[string]WaiverStatus{}
+	for _, v := range Evaluate(e, s, o).Waivers {
+		got[v.From+"/"+v.Subject] = v.Status
+	}
+	want := map[string]WaiverStatus{
+		"vantage/a": WaiverActive, "vantage/b": WaiverActive,
+		"azure_policy/a": WaiverActive, "azure_policy/b": WaiverRejected, "azure_policy/c": WaiverRejected,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("statuses %v, want %v", got, want)
+	}
+	if ev := Evaluate(e, s, board(s)); len(ev.Open()) != 0 {
+		t.Errorf("with no authoritative store every valid waiver counts, open %+v", ev.Open())
+	}
+}

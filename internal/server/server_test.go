@@ -95,7 +95,7 @@ func newHarnessRelaying(t *testing.T, faroCfg relay.Config, srcs ...sources.Name
 		t.Fatal(err)
 	}
 	set := testPacks(t)
-	b := board.New(srcs, set, judge.Options{Params: judge.Merge(set)}, metrics, log)
+	b := board.New(srcs, board.Fixed{Set: set}, judge.Options{Params: judge.Merge(set)}, metrics, log)
 	h := &harness{t: t, asked: make(chan struct{}, 8)}
 	check := func(ctx context.Context) (*board.Snapshot, error) {
 		h.asked <- struct{}{}
@@ -302,7 +302,7 @@ func TestControlRunsAPassAndAnswersWhenItIsDone(t *testing.T) {
 func TestAListOfRolesIsRefusedAsOne(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	set := testPacks(t)
-	b := board.New(nil, set, judge.Options{Params: judge.Merge(set)}, nil, log)
+	b := board.New(nil, board.Fixed{Set: set}, judge.Options{Params: judge.Merge(set)}, nil, log)
 	if _, err := New(Config{PublicURL: publicURL, SignIn: door.Config{Roles: []string{"Viewer,Admin"}}}, b, http.NotFoundHandler(), log, nil, nil); err == nil {
 		t.Error("Viewer,Admin was taken as one role")
 	}
@@ -359,7 +359,7 @@ func TestHistoryIsBehindTheGateAndAnswersWhatIsAsked(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	metrics, _ := meter.New()
 	set := testPacks(t)
-	b := board.New(nil, set, judge.Options{Params: judge.Merge(set)}, metrics, log)
+	b := board.New(nil, board.Fixed{Set: set}, judge.Options{Params: judge.Merge(set)}, metrics, log)
 	past := &fakeHistory{}
 	srv, err := New(Config{PublicURL: publicURL, SignIn: door.Config{Roles: []string{"Viewer"}}}, b, http.NotFoundHandler(), log, nil, past)
 	if err != nil {

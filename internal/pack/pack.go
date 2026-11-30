@@ -8,6 +8,8 @@ package pack
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -93,6 +95,9 @@ type Pack struct {
 	Kinds []map[string]any `yaml:"kinds" json:"-"`
 	// Source is the file the pack came from, or "built in".
 	Source string `yaml:"-" json:"source"`
+	// Hash is sha256:<hex> over the pack file's bytes, as a standard's
+	// edition pins it; "" for a pack a source made.
+	Hash string `yaml:"-" json:"hash,omitempty"`
 
 	scopes map[string]cel.Program
 	kinds  []change.Kind
@@ -244,10 +249,18 @@ func Parse(data []byte, source string) (*Pack, error) {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
 	p.Source = source
+	p.Hash = Hash(data)
 	if err := p.Compile(); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
 	return &p, nil
+}
+
+// Hash is how a standard's edition pins a pack file: sha256:<hex> over its
+// bytes as written.
+func Hash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // Compile holds a pack to the rules a pack file is held to and compiles
@@ -521,11 +534,43 @@ func (r *Rule) compile(p *Pack) error {
 	return nil
 }
 
-// Set is the packs an estate judges with, by id, and the estate's tuning.
+// Set is the packs an estate judges with, by id, the estate's tuning, and
+// the lines of its standard that the rules check.
 type Set struct {
 	Packs []*Pack
 	// Params are the estate's overrides of each pack's parameters, by pack.
 	Params map[string]map[string]any
+	// Lines are, by rule id, the lines of the standard the rule checks;
+	// none for a rule no line names.
+	Lines map[string][]Line
+}
+
+// Line is one line of an estate's standard, as a verdict names it: the
+// position people follow and where it is kept.
+type Line struct {
+	// Ref is the line's citation: its record in the standard, such as
+	// ACME-3001, or a built-in set's line, such as baseline/build.
+	Ref  string `json:"ref"`
+	Text string `json:"text"`
+	// Binding is its binding word, such as must.
+	Binding string `json:"binding,omitempty"`
+	// From is the edition that carries it, such as acme@4, or the
+	// built-in set it comes from until the estate adopts it.
+	From string `json:"from"`
+}
+
+// LineRules are the rules of the set that check the line ref.
+func (s *Set) LineRules(ref string) []string {
+	var out []string
+	for _, r := range s.Rules() {
+		for _, l := range s.Lines[r.ID] {
+			if l.Ref == ref {
+				out = append(out, r.ID)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // TuningFile is the file in an estate's packs folder that tunes the packs
@@ -762,7 +807,7 @@ func (s *Set) Add(more *Set) {
 // whose rule ids the set already has is left out, with why, so a source
 // can never replace or shadow an estate's own pack.
 func (s *Set) With(more []*Pack) (*Set, []error) {
-	out := &Set{Packs: append([]*Pack{}, s.Packs...), Params: s.Params}
+	out := &Set{Packs: append([]*Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines}
 	rules := map[string]string{}
 	for _, r := range s.Rules() {
 		rules[r.ID] = r.Pack
@@ -819,4 +864,28 @@ func (s *Set) Rule(id string) (*Rule, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Checked is the rules of the set that one entry of a line's checked_by
+// names: a pack id for every rule of the pack, pack.tier for every rule of
+// that tier, or pack.rule for one rule. A pack the set does not switch on
+// names none. An entry for a pack the set has that names neither one of
+// its tiers nor one of its rules is an error, so a typo never passes as a
+// line that nothing checks.
+func (s *Set) Checked(entry string) ([]string, error) {
+	id, rest, _ := strings.Cut(entry, ".")
+	p, ok := s.Pack(id)
+	if !ok {
+		return nil, nil
+	}
+	var out []string
+	for _, r := range p.Rules {
+		if rest == "" || r.ID == rest || r.Tier == rest {
+			out = append(out, r.ID)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s names no tier or rule of pack %s", entry, id)
+	}
+	return out, nil
 }

@@ -68,6 +68,9 @@ type Finding struct {
 	// ends within the estate's warning.
 	Waiver       *estate.Waiver `json:"waiver,omitempty"`
 	WaiverEnding bool           `json:"waiver_ending,omitempty"`
+	// Lines are the lines of the estate's standard the rule checks, so the
+	// verdict names what it judges.
+	Lines []pack.Line `json:"lines,omitempty"`
 }
 
 // Key is rule/subject.
@@ -289,6 +292,8 @@ type RuleStat struct {
 	// Unwritten are facts the rule reads that no configured source writes,
 	// so it can never answer; nil when that is not known.
 	Unwritten []string `json:"unwritten,omitempty"`
+	// Lines are the lines of the estate's standard the rule checks.
+	Lines []pack.Line `json:"lines,omitempty"`
 }
 
 // WaiverStatus is where a waiver stands.
@@ -414,6 +419,11 @@ type Options struct {
 	// Written are the facts the configured sources write, nil when not
 	// known, so a rule that reads another is named.
 	Written map[string]bool
+	// Exceptions names the source that is the estate's authoritative store
+	// of exceptions; "" when none is. With one, a waiver from any other
+	// store counts only while one from that source stands behind it: the
+	// same rule and subject, ending the same day.
+	Exceptions string
 }
 
 func levelOf(s estate.Severity) estate.Level {
@@ -459,7 +469,7 @@ func Evaluate(e *estate.Estate, set *pack.Set, o Options) Evaluation {
 	for _, r := range set.Rules() {
 		rules[r.ID] = r
 	}
-	waivers, views := sortWaivers(e, rules, o.Waivers)
+	waivers, views := sortWaivers(e, set, rules, o)
 
 	packs := map[string]*PackVerdict{}
 	byKind := map[string][]*pack.Rule{}
@@ -480,7 +490,7 @@ func Evaluate(e *estate.Estate, set *pack.Set, o Options) Evaluation {
 			if !rl.RunsIn(o.Stage) {
 				continue
 			}
-			st := &RuleStat{Rule: rl.ID, Pack: p.ID, Kind: rl.Kind, Title: rl.Title, Severity: rl.Severity, Phase: rl.PhaseAt(e.Now)}
+			st := &RuleStat{Rule: rl.ID, Pack: p.ID, Kind: rl.Kind, Title: rl.Title, Severity: rl.Severity, Phase: rl.PhaseAt(e.Now), Lines: set.Lines[rl.ID]}
 			if o.Written != nil {
 				for _, f := range rl.Reads {
 					if !o.Written[f] {
@@ -590,7 +600,7 @@ func Evaluate(e *estate.Estate, set *pack.Set, o Options) Evaluation {
 					}
 					continue
 				}
-				f := Finding{Rule: r.ID, Pack: r.Pack, Severity: r.Severity, Standard: r.Standard, Pillar: r.Pillar, Controls: r.Controls, Tier: r.Tier, Kind: kind, Subject: s.Key, Title: s.Title, Ref: s.Ref, Detail: res.Detail, Fix: r.Fix, Evidence: res.Evidence, Owner: sv.Owner, AsOf: res.AsOf, Carried: res.Carried}
+				f := Finding{Rule: r.ID, Pack: r.Pack, Severity: r.Severity, Standard: r.Standard, Pillar: r.Pillar, Controls: r.Controls, Tier: r.Tier, Kind: kind, Subject: s.Key, Title: s.Title, Ref: s.Ref, Detail: res.Detail, Fix: r.Fix, Evidence: res.Evidence, Owner: sv.Owner, AsOf: res.AsOf, Carried: res.Carried, Lines: set.Lines[r.ID]}
 				if o.FirstSeen != nil {
 					if t, ok := o.FirstSeen(f.Key()); ok {
 						f.FirstSeen = t
@@ -726,23 +736,54 @@ func Evaluate(e *estate.Estate, set *pack.Set, o Options) Evaluation {
 }
 
 // sortWaivers sets aside every waiver that does not count, with why, and
-// indexes the rest by the finding they cover.
-func sortWaivers(e *estate.Estate, rules map[string]*pack.Rule, policy estate.Policy) (map[string][]estate.Waiver, []WaiverView) {
-	active := map[string][]estate.Waiver{}
-	var views []WaiverView
+// indexes the rest by the finding they cover. A waiver that bends a line
+// becomes one waiver per rule that checks the line. With an authoritative
+// store, a waiver from another counts only with one from that store behind
+// it.
+func sortWaivers(e *estate.Estate, set *pack.Set, rules map[string]*pack.Rule, o Options) (map[string][]estate.Waiver, []WaiverView) {
+	var all []WaiverView
 	for _, w := range e.Waivers {
-		v := WaiverView{Waiver: w}
+		if w.Line == "" || w.Rule != "" {
+			all = append(all, WaiverView{Waiver: w})
+			continue
+		}
+		ids := set.LineRules(w.Line)
+		if len(ids) == 0 {
+			all = append(all, WaiverView{Waiver: w, Status: WaiverRejected, Problem: "it bends line " + w.Line + ", which no rule switched on checks"})
+			continue
+		}
+		for _, id := range ids {
+			r := w
+			r.Rule = id
+			all = append(all, WaiverView{Waiver: r})
+		}
+	}
+	backed := map[string]bool{}
+	if o.Exceptions != "" {
+		for _, v := range all {
+			if v.From == o.Exceptions && v.Status == "" && v.Waiver.Problem() == "" {
+				backed[endKey(v.Waiver)] = true
+			}
+		}
+	}
+	active := map[string][]estate.Waiver{}
+	views := make([]WaiverView, 0, len(all))
+	for _, v := range all {
+		w := v.Waiver
 		r, known := rules[w.Rule]
 		switch p := w.Problem(); {
+		case v.Status != "":
 		case p != "":
 			v.Status, v.Problem = WaiverRejected, p
 		case !known:
 			v.Status, v.Problem = WaiverRejected, "it names a rule no pack switched on has"
-		case policy.TooLong(w, r.Severity, e.Now) != "":
-			v.Status, v.Problem = WaiverRejected, policy.TooLong(w, r.Severity, e.Now)
+		case o.Exceptions != "" && w.From != o.Exceptions && !backed[endKey(w)]:
+			v.Status, v.Problem = WaiverRejected, "no exception in "+o.Exceptions+" for the same rule and subject, ending the same day, stands behind it"
+		case o.Waivers.TooLong(w, r.Severity, e.Now) != "":
+			v.Status, v.Problem = WaiverRejected, o.Waivers.TooLong(w, r.Severity, e.Now)
 		case !w.Ends().After(e.Now):
 			v.Status = WaiverEnded
-		case policy.Ending(w, e.Now):
+		case o.Waivers.Ending(w, e.Now):
 			v.Status = WaiverEnding
 		default:
 			v.Status = WaiverActive
@@ -754,6 +795,13 @@ func sortWaivers(e *estate.Estate, rules map[string]*pack.Rule, policy estate.Po
 	}
 	sort.SliceStable(views, func(i, j int) bool { return views[i].Ends().Before(views[j].Ends()) })
 	return active, views
+}
+
+// endKey is a waiver's finding and the day its end falls in, the end
+// itself excluded: an end at the start of a day falls in the day before,
+// so an exception's last day and a store's end at the next midnight agree.
+func endKey(w estate.Waiver) string {
+	return w.Key() + "@" + w.Ends().Add(-time.Nanosecond).UTC().Format(time.DateOnly)
 }
 
 // covering is the waiver that sets a finding aside: one for its rule and

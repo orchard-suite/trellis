@@ -323,6 +323,9 @@ func (s *Sink) Entities(snap *board.Snapshot) []Entity {
 		if f.Owner != "" {
 			fields["owner"] = f.Owner
 		}
+		if len(f.Lines) > 0 {
+			fields["line"] = lineRefs(f.Lines)
+		}
 		if f.Due != nil {
 			fields["due"] = f.Due.UTC().Format(time.RFC3339)
 		}
@@ -560,6 +563,9 @@ func (s *Sink) Rules(snap *board.Snapshot) []Entity {
 			if r.Aim != "" {
 				fields["aim"] = r.Aim
 			}
+			if len(st.Lines) > 0 {
+				fields["line"] = lineRefs(st.Lines)
+			}
 			if len(r.Controls) > 0 {
 				fields["controls"] = r.Controls
 			}
@@ -609,7 +615,7 @@ func (s *Sink) Waivers(snap *board.Snapshot) []Entity {
 			"category": string(w.Kind()), "covers": w.Covers, "source": w.From,
 			"board": s.board + "/?view=waivers",
 		}
-		for name, v := range map[string]string{"problem": w.Problem, "owner": w.Owner, "control": w.Control, "match": w.Match, "id": w.ID} {
+		for name, v := range map[string]string{"problem": w.Problem, "owner": w.Owner, "control": w.Control, "match": w.Match, "id": w.ID, "line": w.Line} {
 			if v != "" {
 				fields[name] = v
 			}
@@ -648,4 +654,14 @@ func ShareTrend(p trend.Pack, window time.Duration, link string) map[string]any 
 		out["from"], out["to"] = to.Add(-window).Format(time.RFC3339), to.Format(time.RFC3339)
 	}
 	return out
+}
+
+// lineRefs names the lines of the standard a verdict judges, by their
+// citations, as one field.
+func lineRefs(ls []pack.Line) string {
+	refs := make([]string, 0, len(ls))
+	for _, l := range ls {
+		refs = append(refs, l.Ref)
+	}
+	return strings.Join(refs, ", ")
 }

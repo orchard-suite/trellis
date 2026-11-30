@@ -75,14 +75,43 @@ func Read(path string) (*Fixtures, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Parse(raw, path)
+}
+
+// Parse reads a fixture file's text; name says where it came from.
+func Parse(raw []byte, name string) (*Fixtures, error) {
 	var f Fixtures
 	if err := yaml.Unmarshal(raw, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if f.Now.IsZero() {
 		f.Now = time.Now().UTC()
 	}
 	return &f, nil
+}
+
+// Of is the part of fixture files that holds p's cases: the params for p
+// and the cases of each of its rules, at the time of the file that holds
+// its first case. Each file is one pack's by habit, but nothing needs it.
+func Of(p *pack.Pack, files []*Fixtures) *Fixtures {
+	out := &Fixtures{Params: map[string]map[string]any{}, Rules: map[string]map[string]map[string]any{}}
+	for _, f := range files {
+		if params, ok := f.Params[p.ID]; ok {
+			out.Params[p.ID] = params
+		}
+		for _, r := range p.Rules {
+			if cases, ok := f.Rules[r.ID]; ok {
+				if len(out.Rules) == 0 {
+					out.Now = f.Now
+				}
+				out.Rules[r.ID] = cases
+			}
+		}
+	}
+	if out.Now.IsZero() {
+		out.Now = time.Now().UTC()
+	}
+	return out
 }
 
 // Run holds every rule of the set to its three fixtures and lists what

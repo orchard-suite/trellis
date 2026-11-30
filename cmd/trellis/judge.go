@@ -17,12 +17,14 @@ import (
 	"github.com/orchard-suite/platformkit/v3/annals"
 	"github.com/orchard-suite/platformkit/v3/change"
 
+	"github.com/orchard-suite/trellis"
 	"github.com/orchard-suite/trellis/internal/board"
 	"github.com/orchard-suite/trellis/internal/config"
 	"github.com/orchard-suite/trellis/internal/gate"
 	"github.com/orchard-suite/trellis/internal/judge"
 	"github.com/orchard-suite/trellis/internal/meter"
 	"github.com/orchard-suite/trellis/internal/obs"
+	"github.com/orchard-suite/trellis/internal/pack"
 )
 
 // runJudge hands one statement to the running board's judge on its machine
@@ -188,7 +190,7 @@ func runReplay(args []string) error {
 // readCatalog runs one pass of the settings' sources, as the board does,
 // and gives the judge its catalog.
 func readCatalog(ctx context.Context, cfg *config.Config, j *judgeOf, log *slog.Logger) error {
-	set, err := loadPacks(cfg.Packs, "")
+	set, err := pack.Load(trellis.Packs(), cfg.Packs.Dir, cfg.Packs.On)
 	if err != nil {
 		return err
 	}
@@ -204,7 +206,7 @@ func readCatalog(ctx context.Context, cfg *config.Config, j *judgeOf, log *slog.
 	if err != nil {
 		return err
 	}
-	b := board.New(srcs, set, opts, metrics, log)
+	b := board.New(srcs, board.Fixed{Set: set}, opts, metrics, log)
 	b.Then(j.catalog.Update)
 	snap := b.Refresh(ctx)
 	log.Info("catalog read for the replay", "subjects", len(snap.Evaluation.Subjects), "took", snap.Took.Round(time.Millisecond).String())

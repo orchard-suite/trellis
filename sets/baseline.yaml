@@ -1,0 +1,90 @@
+# The baseline set: the lines every estate is judged by from its first day,
+# each with the packs and rules that check it. A new estate is judged by
+# this set at its top scope until its standard says otherwise; an estate
+# adopts it into its standard, sets the parameters its packs offer, turns
+# off one pack, or the whole set, there. A line here is checked by
+# pack (every rule), pack.tier (every rule of a tier), or pack.rule.
+set: baseline
+title: Baseline
+about: What every estate's software is held to on its first day
+baseline: true
+packs: [security, build, delivery, interfaces, telemetry, catalog, alerts, access]
+lines:
+  - id: security.baseline
+    area: Security
+    binding: must
+    binds: [systems]
+    line: Nothing the estate runs carries a critical or high security finding.
+    checked_by: [security.baseline]
+  - id: security.hardened
+    area: Security
+    binding: should
+    binds: [systems]
+    line: What the estate runs meets the hardened security rules too.
+    checked_by: [security.hardened]
+  - id: build
+    area: Delivery
+    binding: must
+    binds: [agents, people]
+    line: Every repository is built the one way the estate builds software.
+    checked_by: [build]
+  - id: delivery
+    area: Delivery
+    binding: must
+    binds: [agents, people]
+    line: A repository's pipeline builds only what its visibility allows, and the rest is built by hand.
+    checked_by: [delivery]
+  - id: interfaces.defined
+    area: Interfaces
+    binding: must
+    binds: [agents, people]
+    line: Every API names a definition that reads, and no release breaks a caller.
+    checked_by: [interfaces.defined]
+  - id: interfaces.shaped
+    area: Interfaces
+    binding: should
+    binds: [agents, people]
+    line: Every API's definition has the one shape every API shares.
+    checked_by: [interfaces.shaped]
+  - id: telemetry
+    area: Operations
+    binding: must
+    binds: [systems]
+    line: Every service the estate runs emits the telemetry contract's logs, metrics, and traces.
+    checked_by: [telemetry]
+  - id: catalog.described
+    area: Catalog
+    binding: must
+    binds: [people]
+    line: Everything the estate runs is written down in the catalog and placed in a program.
+    checked_by: [catalog.described]
+  - id: catalog.owned
+    area: Catalog
+    binding: must
+    binds: [people]
+    line: Everything the estate runs has an owner and a class.
+    checked_by: [catalog.owned]
+  - id: catalog.operable
+    area: Catalog
+    binding: should
+    binds: [people]
+    line: Everything the estate runs is ready for the night it breaks.
+    checked_by: [catalog.operable]
+  - id: alerts
+    area: Operations
+    binding: must
+    binds: [systems]
+    line: Every alert rule can fire, and its alert lands where it belongs.
+    checked_by: [alerts]
+  - id: access.hub
+    area: Security
+    binding: must
+    binds: [people]
+    line: The catalog's access rules are reviewed, keep money closed, and let every audience in.
+    checked_by: [access.hub]
+  - id: access.grants
+    area: Security
+    binding: should
+    binds: [people]
+    line: Who holds access to the estate's applications is kept clean and reviewed.
+    checked_by: [access.hygiene, access.reviewed]

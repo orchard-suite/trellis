@@ -58,7 +58,7 @@ func newBoard(t *testing.T, srcs []sources.Named, opts judge.Options, sinks ...S
 	}
 	set := &pack.Set{Packs: []*pack.Pack{p}}
 	opts.Params = judge.Merge(set)
-	return New(srcs, set, opts, metrics, slog.New(slog.NewTextHandler(io.Discard, nil)), sinks...)
+	return New(srcs, Fixed{Set: set}, opts, metrics, slog.New(slog.NewTextHandler(io.Discard, nil)), sinks...)
 }
 
 const key = "image.cve-kev/ghcr.io/example/app:1.0"

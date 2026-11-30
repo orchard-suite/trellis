@@ -58,7 +58,9 @@ export function inspector(ctx) {
         when,
         el('dt', '', 'Pack'), el('dd', '', PACK_WORDS[f.pack] || f.pack),
         el('dt', '', 'Rule'), el('dd', 'rule-id', [mono(f.rule), copy(f.rule)]),
-        el('dt', '', 'Enforces'), el('dd', 'rule-id', [mono(f.standard), copy(f.standard)]),
+        f.lines && f.lines.length
+          ? [el('dt', '', 'Line'), el('dd', '', f.lines.map((l) => el('div', '', [mono(l.ref), ' ', l.binding ? el('b', '', l.binding + ': ') : null, l.text, el('span', 'faint', ' (' + l.from + ')')])))]
+          : [el('dt', '', 'Enforces'), el('dd', 'rule-id', [mono(f.standard), copy(f.standard)])],
         el('dt', '', 'Pillar'), el('dd', '', pillarWord(f.pillar)),
         f.tier ? [el('dt', '', 'Tier'), el('dd', '', f.tier)] : null,
         f.controls && f.controls.length ? [el('dt', '', 'Controls'), el('dd', 'tags', f.controls.map((c) => mono(c)))] : null,
@@ -71,7 +73,7 @@ export function inspector(ctx) {
       const w = f.waiver;
       const cat = w.category || (w.control ? 'mitigated' : 'accepted');
       const end = cat === 'mitigated' ? 'Review by ' + date(ends(w)) + (w.control ? ', held by ' + w.control : '') : 'Ends ' + date(ends(w));
-      body.push(el('div', 'callout waiver', [el('div', 'c-head', [icon('waivers', 15), el('b', '', cat === 'mitigated' ? 'Waived: mitigated' : 'Waived: risk accepted'), expiry(ends(w))]), el('p', '', w.reason), el('span', 'faint', end + ', owned by ' + (w.owner || 'nobody') + (w.from ? ', from ' + w.from : '') + (f.waiver_ending ? '. It ends soon.' : ''))]));
+      body.push(el('div', 'callout waiver', [el('div', 'c-head', [icon('waivers', 15), el('b', '', cat === 'mitigated' ? 'Waived: mitigated' : 'Waived: risk accepted'), expiry(ends(w))]), el('p', '', w.reason), el('span', 'faint', end + ', owned by ' + (w.owner || 'nobody') + (w.from ? ', from ' + w.from : '') + (w.line ? ', bending ' + w.line : '') + (f.waiver_ending ? '. It ends soon.' : ''))]));
     }
     if (f.detail) body.push(section('What was seen', el('p', 'detail', f.detail)));
     if (f.fix) body.push(el('div', 'callout fix', [el('div', 'c-head', [icon('wrench', 15), el('b', '', 'How to fix')]), el('p', '', f.fix)]));

@@ -35,6 +35,7 @@ import (
 	"github.com/orchard-suite/trellis/internal/obs"
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/sources"
+	"github.com/orchard-suite/trellis/internal/standard"
 	"github.com/orchard-suite/trellis/internal/web"
 )
 
@@ -255,6 +256,9 @@ type Board struct {
 	History bool `json:"history"`
 	// PackTiers are each tiered pack's tiers, lowest first.
 	PackTiers map[string][]string `json:"pack_tiers"`
+	// Standard is where the estate's standard stood on the last pass; nil
+	// when the board reads none.
+	Standard *standard.Status `json:"standard,omitempty"`
 }
 
 // Rule is a rule with how it answered across the estate.
@@ -294,6 +298,7 @@ func (s *Server) boardJSON(w http.ResponseWriter, r *http.Request) {
 		out.RefreshedAt = &t
 		out.TookMS = snap.Took.Milliseconds()
 		out.Sources = snap.Runs
+		out.Standard = snap.Standard
 		ev := snap.Evaluation
 		out.Level, out.Tally, out.Packs, out.Kinds, out.Pillars, out.WaiversRead = ev.Estate.Level, ev.Estate, ev.Packs, ev.Kinds, ev.Pillars, ev.WaiversKnown
 		if ev.Owners != nil {

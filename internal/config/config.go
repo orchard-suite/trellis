@@ -54,6 +54,11 @@ type Config struct {
 	} `yaml:"listen"`
 	SignIn door.Config `yaml:"sign_in"`
 	Packs  Packs       `yaml:"packs"`
+	// Standard is the estate's standard in a Vantage hub: which packs are
+	// on, with what parameters, the lines verdicts name, and the
+	// exceptions. Without it, packs.on says which packs are on and no
+	// store of waivers is above another.
+	Standard *Standard `yaml:"standard"`
 	// Rollup is how the estate, kinds, pillars, owners, and packs take a
 	// level from their subjects: worst, or share with thresholds.
 	Rollup judge.Rollup `yaml:"rollup"`
@@ -96,6 +101,17 @@ type Packs struct {
 	On []string `yaml:"on"`
 	// Rollup sets a pack's own rollup, by pack.
 	Rollup map[string]judge.Rollup `yaml:"rollup"`
+}
+
+// Standard is where the estate's standard is kept: a Vantage hub, the
+// token trellis reads it with, as ${NAME}, and the scope whose edition
+// trellis installs, the estate's top scope.
+type Standard struct {
+	URL   string `yaml:"url"`
+	Token string `yaml:"token"`
+	// Scope is the top scope's id, such as organization:acme; estate, the
+	// default, for a hub that keeps no tree.
+	Scope string `yaml:"scope"`
 }
 
 // Orrery is a hub as a sink: it writes findings, verdicts, and packs into
@@ -339,6 +355,17 @@ func Parse(raw []byte) (*Config, error) {
 	if c.Waivers.WarnDays == 0 {
 		c.Waivers.WarnDays = 14
 	}
+	if st := c.Standard; st != nil {
+		if st.URL == "" || st.Token == "" {
+			return nil, fmt.Errorf("config: standard needs url and token")
+		}
+		if st.Scope == "" {
+			st.Scope = "estate"
+		}
+		if len(c.Packs.On) > 0 {
+			return nil, fmt.Errorf("config: packs.on: the standard's edition says which packs are on; leave packs.on out")
+		}
+	}
 	if o := c.Sinks.Orrery; o != nil {
 		if err := o.Scorecards.Check(); err != nil {
 			return nil, fmt.Errorf("config: sinks.orrery: %w", err)
@@ -391,12 +418,16 @@ func Parse(raw []byte) (*Config, error) {
 	return &c, nil
 }
 
-// tokensFromEnv refuses a caller's token written as text in the file: it is
-// ${NAME}, filled from the environment, or a token_file.
+// tokensFromEnv refuses a caller's or the standard's token written as text
+// in the file: it is ${NAME}, filled from the environment, or, for a
+// caller, a token_file.
 func tokensFromEnv(doc *yaml.Node) error {
 	root := doc
 	if root.Kind == yaml.DocumentNode && len(root.Content) == 1 {
 		root = root.Content[0]
+	}
+	if tok := field(field(root, "standard"), "token"); tok != nil && !wholeRef.MatchString(tok.Value) {
+		return fmt.Errorf("config: line %d: standard.token is written as ${NAME}, from the environment; never as text in the settings", tok.Line)
 	}
 	callers := field(field(root, "machine"), "callers")
 	if callers == nil {
