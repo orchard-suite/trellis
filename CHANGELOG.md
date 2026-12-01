@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.9.0](https://github.com/orchard-suite/trellis/compare/v6.8.0...v6.9.0) (2026-12-01)
+
+### Features
+
+* **trellis:** say what made each cluster grant ([827ec87](https://github.com/orchard-suite/trellis/commit/827ec87f982a46bfd3cda2be8bfd61749b70c57c))
+
 ## [6.8.0](https://github.com/orchard-suite/trellis/compare/v6.7.0...v6.8.0) (2026-11-30)
 
 ### Features
