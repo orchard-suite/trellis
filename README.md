@@ -638,8 +638,18 @@ standard:
   edition. The edition it had stays in
   force, and the board's JSON says which was refused and why
   (`standard.refused`). An edition is read again each pass and installed
-  when its hash changes. At start, a standard that cannot be read stops
-  trellis: it would not know what to judge.
+  when its hash changes.
+- **The last edition that installed survives a restart.** With `history`
+  in the settings, each install keeps a bundle in its database: the
+  edition and every file the install read (the packs, their cases, the
+  tuning, and the sets). A start whose live edition cannot be read or
+  will not install makes the kept one again through the same install,
+  serves it, and says so: `standard.degraded` in the board's JSON, a
+  warning on the page, and `trellis.standard.install` with outcome
+  `kept`. Each pass then tries the live edition again. With no history,
+  or nothing kept, such a start stops trellis: it would not know what to
+  judge. So an estate may pin a pack's new hash before the file lands:
+  the board keeps judging by the edition in force until it does.
 - **Each verdict names its line.** A line's `checked_by` names a pack
   (every rule), `pack.tier` (every rule of that tier), or `pack.rule`.
   Each finding and each rule's numbers carry the lines that check the
@@ -1244,7 +1254,7 @@ per pillar, `trellis.source.run` by source and outcome,
 `trellis.browser.batches`,
 `trellis.judgments` by outcome (`no_one`, `people`, `refused`, `failed`),
 `trellis.judge.duration`, `trellis.standard.install` by outcome
-(`installed`, `refused`, `unread`),
+(`installed`, `refused`, `unread`, `kept`),
 `trellis.build_info`, `http.server.request.duration`, and the process's
 `process.cpu.time` and `process.memory.usage`. A rule that does not count
 yet, drafted or announced, is never in a finding count. At start, trellis

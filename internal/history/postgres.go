@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS pack_versions (
   version text NOT NULL,
   since   timestamptz NOT NULL,
   PRIMARY KEY (pack, since)
+);
+CREATE TABLE IF NOT EXISTS kept_editions (
+  scope   text PRIMARY KEY,
+  bundle  jsonb NOT NULL,
+  kept_at timestamptz NOT NULL
 );`
 
 // Open connects and makes the tables it lacks. token, when set, is asked
@@ -84,6 +89,24 @@ func Open(ctx context.Context, url string, token TokenFunc) (*Postgres, error) {
 		return nil, fmt.Errorf("history schema: %w", err)
 	}
 	return &Postgres{pool: pool}, nil
+}
+
+// KeepEdition stores the last edition of scope that installed, whole, in
+// place of the one kept before.
+func (p *Postgres) KeepEdition(ctx context.Context, scope string, bundle []byte) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO kept_editions (scope, bundle, kept_at) VALUES ($1, $2, now())
+ON CONFLICT (scope) DO UPDATE SET bundle = EXCLUDED.bundle, kept_at = EXCLUDED.kept_at`, scope, bundle)
+	return err
+}
+
+// KeptEdition is the edition of scope kept last, nil when none is.
+func (p *Postgres) KeptEdition(ctx context.Context, scope string) ([]byte, error) {
+	var out []byte
+	err := p.pool.QueryRow(ctx, `SELECT bundle FROM kept_editions WHERE scope = $1`, scope).Scan(&out)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return out, err
 }
 
 // Close ends the pool.

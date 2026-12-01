@@ -19,11 +19,7 @@ import (
 
 func lib(t *testing.T, dir string) *Library {
 	t.Helper()
-	sets, err := ReadSets(trellis.Sets(), trellis.Packs())
-	if err != nil {
-		t.Fatal(err)
-	}
-	l, err := NewLibrary(trellis.Packs(), trellis.Fixtures(), dir, sets)
+	l, err := NewLibrary(trellis.Packs(), trellis.Fixtures(), trellis.Sets(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +200,7 @@ func TestTheInstallerKeepsWhatItHadWhenAnEditionIsRefused(t *testing.T) {
 	defer srv.Close()
 	c := &counter{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	inst, err := NewInstaller(context.Background(), lib(t, ""), NewClient(srv.URL, "tok"), "organization:acme", c, log)
+	inst, err := NewInstaller(context.Background(), lib(t, ""), NewClient(srv.URL, "tok"), "organization:acme", c, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}

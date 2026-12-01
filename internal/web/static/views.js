@@ -56,6 +56,8 @@ export function overview(ctx) {
     return out;
   }
 
+  if (b.standard && b.standard.degraded) out.push(el('div', 'callout warn', [el('div', 'c-head', [icon('clock', 15), el('b', '', 'Judging by an older edition of the standard')]), el('p', '', b.standard.degraded)]));
+
   const judged = t.red + t.amber + t.green;
   out.push(el('div', 'tiles', [
     tile('Verdict', levelChip(b.level, LEVEL_WORDS[b.level]), b.rollup && b.rollup.mode === 'share' ? 'By share of subjects' : 'By the worst subject', 'verdict lv-' + b.level, rollupWords(b.rollup)),

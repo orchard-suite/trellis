@@ -33,11 +33,11 @@ func NewClient(base, token string) *Client {
 
 // Edition is a published edition of one scope's standard.
 type Edition struct {
-	Scope   string
-	Version int
-	Hash    string
-	Lines   []Line
-	Packs   []Pin
+	Scope   string `json:"scope"`
+	Version int    `json:"version"`
+	Hash    string `json:"hash"`
+	Lines   []Line `json:"lines"`
+	Packs   []Pin  `json:"packs"`
 }
 
 // Ref names the edition as a verdict does: scope@version.
@@ -45,12 +45,12 @@ func (e *Edition) Ref() string { return fmt.Sprintf("%s@%d", e.Scope, e.Version)
 
 // Line is one line of the edition: a record's position.
 type Line struct {
-	Ref       string
-	Title     string
-	Area      string
-	Text      string
-	Binding   string
-	CheckedBy []string
+	Ref       string   `json:"ref"`
+	Title     string   `json:"title"`
+	Area      string   `json:"area"`
+	Text      string   `json:"text"`
+	Binding   string   `json:"binding"`
+	CheckedBy []string `json:"checked_by"`
 }
 
 // Pin is a pack the edition carries: the pack trellis installs, by id,

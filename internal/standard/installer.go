@@ -10,7 +10,8 @@ import (
 	"github.com/orchard-suite/trellis/internal/pack"
 )
 
-// Counter counts each install by outcome: installed, refused, or unread.
+// Counter counts each install by outcome: installed, refused, unread, or
+// kept (a start that serves the kept edition).
 type Counter interface {
 	Installed(ctx context.Context, outcome string)
 }
@@ -24,10 +25,15 @@ type Installer struct {
 	client *Client
 	scope  string
 	count  Counter
+	keeper Keeper
 	log    *slog.Logger
 
-	mu     sync.Mutex
-	cur    *Installed
+	mu  sync.Mutex
+	cur *Installed
+	// kept says cur is the kept edition, served since the live one failed
+	// at start; it is tried again each pass, even with the same hash, since
+	// the folder may be what changed.
+	kept   bool
 	status Status
 }
 
@@ -50,6 +56,18 @@ type Status struct {
 	// ReadError is why the last read of the hub failed, "" when it did not.
 	ReadError string    `json:"read_error,omitempty"`
 	ReadAt    time.Time `json:"read_at"`
+	// Degraded says why the board judges by an edition other than the
+	// newest one, "" while it judges by the newest: the newest was
+	// refused or could not be read, and the one in force is the last that
+	// installed, kept across restarts when the board keeps history.
+	Degraded string `json:"degraded,omitempty"`
+}
+
+// Keeper keeps the last edition that installed, so a restart can serve
+// it when the live one will not install. Kept is nil when none is kept.
+type Keeper interface {
+	Keep(ctx context.Context, scope string, b *Bundle) error
+	Kept(ctx context.Context, scope string) (*Bundle, error)
 }
 
 // Refusal is an edition trellis would not install, and why.
@@ -60,22 +78,55 @@ type Refusal struct {
 	At      time.Time `json:"at"`
 }
 
-// NewInstaller reads and installs scope's edition once, and fails when it
-// cannot: a board that cannot read its standard does not know what to
-// judge.
-func NewInstaller(ctx context.Context, lib *Library, client *Client, scope string, count Counter, log *slog.Logger) (*Installer, error) {
-	i := &Installer{lib: lib, client: client, scope: scope, count: count, log: log, status: Status{Scope: scope}}
+// NewInstaller reads and installs scope's edition once. When it cannot,
+// it serves the edition keeper kept from the last install that worked,
+// marks the board degraded, and keeps trying the live one each pass.
+// With nothing kept, it fails: a board that cannot read its standard does
+// not know what to judge. keeper may be nil when the board keeps no
+// history.
+func NewInstaller(ctx context.Context, lib *Library, client *Client, scope string, count Counter, keeper Keeper, log *slog.Logger) (*Installer, error) {
+	i := &Installer{lib: lib, client: client, scope: scope, count: count, keeper: keeper, log: log, status: Status{Scope: scope}}
+	now := time.Now().UTC()
 	ed, err := client.Edition(ctx, scope)
 	if err != nil {
 		count.Installed(ctx, "unread")
-		return nil, fmt.Errorf("standard %s: %w", scope, err)
+		return i.fallBack(ctx, fmt.Errorf("standard %s: %w", scope, err), func(st *Status) { st.ReadError, st.ReadAt = err.Error(), now })
 	}
 	in, err := lib.Install(ed)
 	if err != nil {
 		count.Installed(ctx, "refused")
-		return nil, fmt.Errorf("standard %s: %w", scope, err)
+		refusal := &Refusal{Edition: refOf(ed), Hash: hashOf(ed), Reason: err.Error(), At: now}
+		return i.fallBack(ctx, fmt.Errorf("standard %s: %w", scope, err), func(st *Status) { st.Refused, st.ReadAt = refusal, now })
 	}
-	i.take(ctx, in, time.Now().UTC())
+	i.take(ctx, in, ed, now)
+	return i, nil
+}
+
+// fallBack serves the kept edition after the live one failed at start
+// with cause, or fails with it when nothing is kept.
+func (i *Installer) fallBack(ctx context.Context, cause error, note func(*Status)) (*Installer, error) {
+	if i.keeper == nil {
+		return nil, cause
+	}
+	b, err := i.keeper.Kept(ctx, i.scope)
+	if err != nil {
+		return nil, fmt.Errorf("%w; and the kept edition could not be read: %v", cause, err)
+	}
+	if b == nil {
+		return nil, fmt.Errorf("%w; and no edition is kept", cause)
+	}
+	in, err := Restore(b)
+	if err != nil {
+		return nil, fmt.Errorf("%w; and %v", cause, err)
+	}
+	i.count.Installed(ctx, "kept")
+	i.mu.Lock()
+	i.cur, i.kept = in, true
+	i.status.Edition, i.status.Hash, i.status.Baseline, i.status.Fed, i.status.InstalledAt = in.Edition, in.Hash, in.Baseline, in.Fed, b.KeptAt
+	note(&i.status)
+	i.status.Degraded = fmt.Sprintf("judging by the kept edition %s: %v", b.Ref(), cause)
+	i.mu.Unlock()
+	i.log.ErrorContext(ctx, "the live edition would not install at start; serving the kept edition", "scope", i.scope, "kept", b.Ref(), "kept_at", b.KeptAt, "error", cause)
 	return i, nil
 }
 
@@ -87,19 +138,20 @@ func (i *Installer) Packs(ctx context.Context) *pack.Set {
 	i.mu.Lock()
 	i.status.ReadAt = now
 	i.status.ReadError = ""
-	cur := i.cur
+	cur, kept := i.cur, i.kept
 	i.mu.Unlock()
 	if err != nil {
 		i.count.Installed(ctx, "unread")
 		i.log.WarnContext(ctx, "the standard could not be read; the installed edition stays", "scope", i.scope, "edition", cur.Edition, "error", err)
 		i.mu.Lock()
 		i.status.ReadError = err.Error()
+		i.status.Degraded = fmt.Sprintf("judging by %s: the standard could not be read: %v", orBaseline(cur.Edition), err)
 		i.mu.Unlock()
 		return cur.Set
 	}
-	if hashOf(ed) == cur.Hash {
+	if hashOf(ed) == cur.Hash && !kept {
 		i.mu.Lock()
-		i.status.Refused = nil
+		i.status.Refused, i.status.Degraded = nil, ""
 		i.mu.Unlock()
 		return cur.Set
 	}
@@ -109,14 +161,15 @@ func (i *Installer) Packs(ctx context.Context) *pack.Set {
 		i.log.ErrorContext(ctx, "edition refused; the installed edition stays", "scope", i.scope, "refused", refOf(ed), "edition", cur.Edition, "error", err)
 		i.mu.Lock()
 		i.status.Refused = &Refusal{Edition: refOf(ed), Hash: hashOf(ed), Reason: err.Error(), At: now}
+		i.status.Degraded = fmt.Sprintf("judging by %s: %s was refused: %v", orBaseline(cur.Edition), orBaseline(refOf(ed)), err)
 		i.mu.Unlock()
 		return cur.Set
 	}
-	i.take(ctx, in, now)
+	i.take(ctx, in, ed, now)
 	return in.Set
 }
 
-func (i *Installer) take(ctx context.Context, in *Installed, now time.Time) {
+func (i *Installer) take(ctx context.Context, in *Installed, ed *Edition, now time.Time) {
 	i.count.Installed(ctx, "installed")
 	packs := make([]string, 0, len(in.Set.Packs))
 	for _, p := range in.Set.Packs {
@@ -124,10 +177,36 @@ func (i *Installer) take(ctx context.Context, in *Installed, now time.Time) {
 	}
 	i.log.InfoContext(ctx, "edition installed", "scope", i.scope, "edition", in.Edition, "hash", in.Hash, "packs", packs, "baseline", in.Baseline, "fed", in.Fed)
 	i.mu.Lock()
-	defer i.mu.Unlock()
-	i.cur = in
+	i.cur, i.kept = in, false
 	i.status.Edition, i.status.Hash, i.status.Baseline, i.status.Fed, i.status.InstalledAt, i.status.Refused = in.Edition, in.Hash, in.Baseline, in.Fed, now, nil
 	i.status.ReadAt = now
+	i.status.Degraded = ""
+	i.mu.Unlock()
+	i.keep(ctx, ed, now)
+}
+
+// keep stores the edition just installed, so a restart can serve it. A
+// failure to keep is logged and changes nothing in force.
+func (i *Installer) keep(ctx context.Context, ed *Edition, now time.Time) {
+	if i.keeper == nil {
+		return
+	}
+	b, err := i.lib.Bundle(ed, now)
+	if err == nil {
+		err = i.keeper.Keep(ctx, i.scope, b)
+	}
+	if err != nil {
+		i.log.ErrorContext(ctx, "the installed edition could not be kept; a restart could not serve it", "scope", i.scope, "error", err)
+		return
+	}
+	i.log.InfoContext(ctx, "edition kept", "scope", i.scope, "edition", b.Ref())
+}
+
+func orBaseline(ref string) string {
+	if ref == "" {
+		return "the baseline set"
+	}
+	return ref
 }
 
 // Current is the set in force, without reading the hub.

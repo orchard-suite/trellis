@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -113,5 +114,32 @@ INSERT INTO spans (what, pack, rule, subject_kind, subject_key, value, opened_at
 	}
 	if len(days) != 25 || days[3].Overdue != 1 {
 		t.Errorf("days with overdue counts: %+v", days)
+	}
+}
+
+// TestPostgresKeepsOneEditionPerScope runs against a real database when
+// TRELLIS_TEST_POSTGRES names an empty one it may use.
+func TestPostgresKeepsOneEditionPerScope(t *testing.T) {
+	url := os.Getenv("TRELLIS_TEST_POSTGRES")
+	if url == "" {
+		t.Skip("TRELLIS_TEST_POSTGRES is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if got, err := p.KeptEdition(ctx, "organization:acme"); err != nil || got != nil {
+		t.Fatalf("kept %s, %v before anything was kept", got, err)
+	}
+	for _, v := range []string{`{"edition":{"version":1}}`, `{"edition":{"version":2}}`} {
+		if err := p.KeepEdition(ctx, "organization:acme", []byte(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := p.KeptEdition(ctx, "organization:acme")
+	if err != nil || !strings.Contains(string(got), `"version": 2`) {
+		t.Fatalf("kept %s, %v; want the second edition in place of the first", got, err)
 	}
 }

@@ -3,6 +3,7 @@ package standard
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,19 +14,26 @@ import (
 
 // Library is every pack trellis can install: the built-in packs with their
 // fixtures, the estate's packs folder with its tuning and its fixtures in
-// testdata, and the built-in sets.
+// testdata, and the built-in sets. It keeps the files it read, so an
+// install can be kept whole (Bundle) and made again after a restart.
 type Library struct {
-	builtin fs.FS
-	dir     string
-	sets    []*Set
+	builtin, fixtureFS, setFS fs.FS
+	dir                       string
+	sets                      []*Set
 	// fixtures are the built-in packs' cases, and local the folder's.
 	fixtures, local []*packtest.Fixtures
+	// localRaw are the folder's fixture files as read, by name.
+	localRaw map[string][]byte
 }
 
-// NewLibrary reads the fixtures once; the packs are read at each install,
-// so an install takes the folder as it is then.
-func NewLibrary(builtin, fixtures fs.FS, dir string, sets []*Set) (*Library, error) {
-	l := &Library{builtin: builtin, dir: dir, sets: sets}
+// NewLibrary reads the sets and the fixtures once; the packs are read at
+// each install, so an install takes the folder as it is then.
+func NewLibrary(builtin, fixtures, sets fs.FS, dir string) (*Library, error) {
+	parsed, err := ReadSets(sets, builtin)
+	if err != nil {
+		return nil, err
+	}
+	l := &Library{builtin: builtin, fixtureFS: fixtures, setFS: sets, dir: dir, sets: parsed, localRaw: map[string][]byte{}}
 	paths, err := fs.Glob(fixtures, "*.yaml")
 	if err != nil {
 		return nil, err
@@ -48,11 +56,16 @@ func NewLibrary(builtin, fixtures fs.FS, dir string, sets []*Set) (*Library, err
 		}
 		sort.Strings(local)
 		for _, path := range local {
-			f, err := packtest.Read(path)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			f, err := packtest.Parse(raw, path)
 			if err != nil {
 				return nil, err
 			}
 			l.local = append(l.local, f)
+			l.localRaw[filepath.Base(path)] = raw
 		}
 	}
 	return l, nil

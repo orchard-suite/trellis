@@ -56,7 +56,7 @@ func New() (*Metrics, error) {
 	if out.judgments, err = m.Int64Counter("trellis.judgments", metric.WithDescription("Changes the judge answered or refused, by outcome: no_one, people, refused, or failed.")); err != nil {
 		return nil, err
 	}
-	if out.installs, err = m.Int64Counter("trellis.standard.install", metric.WithDescription("Installs of the standard's edition, by outcome: installed, refused, or unread.")); err != nil {
+	if out.installs, err = m.Int64Counter("trellis.standard.install", metric.WithDescription("Installs of the standard's edition, by outcome: installed, refused, unread, or kept (a start that serves the kept edition).")); err != nil {
 		return nil, err
 	}
 	if out.judgeTime, err = m.Float64Histogram("trellis.judge.duration", metric.WithUnit("s"), metric.WithDescription("How long the judge took to answer one change, proof reads included.")); err != nil {

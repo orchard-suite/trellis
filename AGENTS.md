@@ -77,7 +77,11 @@ never restate it.
   (`pack.Set.Lines`); a pin of origin `source` names a pack a source
   brings, whose lines wait in `pack.Set.Fed` until `pack.Set.With` names
   them on the rules the source brought that pass; anything wrong refuses the whole edition, and the
-  `Installer` keeps the one in force. The board takes its packs from a
+  `Installer` keeps the one in force. Each install that works is kept
+  whole as a `Bundle` (the edition and every file the install read) in
+  the history database, so a start whose live edition fails makes the
+  kept one again with `Restore`, through the same install, and says the
+  board is degraded. The board takes its packs from a
   `board.Packs`: the installer, or `board.Fixed` with no standard. The
   judge names the authoritative store of exceptions in
   `judge.Options.Exceptions`; a waiver from any other store counts only

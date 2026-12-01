@@ -13,6 +13,7 @@ import (
 	"github.com/orchard-suite/trellis"
 	"github.com/orchard-suite/trellis/internal/board"
 	"github.com/orchard-suite/trellis/internal/config"
+	"github.com/orchard-suite/trellis/internal/history"
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/sources"
 	"github.com/orchard-suite/trellis/internal/sources/vantage"
@@ -22,7 +23,7 @@ import (
 // estatePacks is what the board judges with: the standard's edition as
 // installed, with the hub's exceptions as a source, when the settings name
 // a standard; else packs.on. A folder of trial packs is laid over either.
-func estatePacks(ctx context.Context, cfg *config.Config, extra string, count standard.Counter, log *slog.Logger) (board.Packs, *sources.Named, error) {
+func estatePacks(ctx context.Context, cfg *config.Config, extra string, count standard.Counter, keeper standard.Keeper, log *slog.Logger) (board.Packs, *sources.Named, error) {
 	var trial *pack.Set
 	if extra != "" {
 		t, err := pack.Load(os.DirFS(extra), "", nil)
@@ -46,7 +47,7 @@ func estatePacks(ctx context.Context, cfg *config.Config, extra string, count st
 		return nil, nil, err
 	}
 	client := standard.NewClient(cfg.Standard.URL, cfg.Standard.Token)
-	inst, err := standard.NewInstaller(ctx, lib, client, cfg.Standard.Scope, count, log)
+	inst, err := standard.NewInstaller(ctx, lib, client, cfg.Standard.Scope, count, keeper, log)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -57,13 +58,32 @@ func estatePacks(ctx context.Context, cfg *config.Config, extra string, count st
 	return inst, src, nil
 }
 
-// library is every pack trellis can install, with the built-in sets.
-func library(dir string) (*standard.Library, error) {
-	sets, err := standard.ReadSets(trellis.Sets(), trellis.Packs())
+// kept keeps the installed edition in the board's history database.
+type kept struct{ db *history.Postgres }
+
+func (k kept) Keep(ctx context.Context, scope string, b *standard.Bundle) error {
+	data, err := json.Marshal(b)
 	if err != nil {
+		return err
+	}
+	return k.db.KeepEdition(ctx, scope, data)
+}
+
+func (k kept) Kept(ctx context.Context, scope string) (*standard.Bundle, error) {
+	data, err := k.db.KeptEdition(ctx, scope)
+	if err != nil || data == nil {
 		return nil, err
 	}
-	return standard.NewLibrary(trellis.Packs(), trellis.Fixtures(), dir, sets)
+	var b standard.Bundle
+	if err := json.Unmarshal(data, &b); err != nil {
+		return nil, fmt.Errorf("the kept edition: %w", err)
+	}
+	return &b, nil
+}
+
+// library is every pack trellis can install, with the built-in sets.
+func library(dir string) (*standard.Library, error) {
+	return standard.NewLibrary(trellis.Packs(), trellis.Fixtures(), trellis.Sets(), dir)
 }
 
 // withTrial lays a folder of trial packs over the installed edition.

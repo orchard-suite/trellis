@@ -33,6 +33,7 @@ import (
 	"github.com/orchard-suite/trellis/internal/sources"
 	_ "github.com/orchard-suite/trellis/internal/sources/all"
 	"github.com/orchard-suite/trellis/internal/sources/orrery"
+	"github.com/orchard-suite/trellis/internal/standard"
 )
 
 func configPath(fs *flag.FlagSet) *string {
@@ -81,7 +82,18 @@ func runBoard(path, extraPacks string, once bool) error {
 	if err != nil {
 		return fail(err)
 	}
-	packs, exceptions, err := estatePacks(ctx, cfg, extraPacks, metrics, log)
+	// History opens first: it keeps the last edition that installed, which
+	// the standard serves when the live one will not install at start.
+	var hist *history.Postgres
+	var keeper standard.Keeper
+	if h := cfg.History; h != nil && !once {
+		if hist, err = openHistory(ctx, h); err != nil {
+			return fail(err)
+		}
+		defer hist.Close()
+		keeper = kept{hist}
+	}
+	packs, exceptions, err := estatePacks(ctx, cfg, extraPacks, metrics, keeper, log)
 	if err != nil {
 		return fail(err)
 	}
@@ -126,16 +138,10 @@ func runBoard(path, extraPacks string, once bool) error {
 	for _, u := range board.Unwritten(set, board.Written(srcs)) {
 		log.Warn("rule reads facts no source writes; it can only answer no data", "rule", u.Rule, "facts", strings.Join(u.Facts, ","))
 	}
-	var hist *history.Postgres
-	if h := cfg.History; h != nil && !once {
-		hist, err = openHistory(ctx, h)
-		if err != nil {
-			return fail(err)
-		}
-		defer hist.Close()
+	if hist != nil {
 		b.Record(history.Recorder(hist, history.Window), hist.Opened)
-		go keepPruned(ctx, hist, h.RetentionDays, log)
-		log.Info("history is kept", "sign_in", h.SignIn, "retention_days", h.RetentionDays)
+		go keepPruned(ctx, hist, cfg.History.RetentionDays, log)
+		log.Info("history is kept", "sign_in", cfg.History.SignIn, "retention_days", cfg.History.RetentionDays)
 	}
 
 	if once {
