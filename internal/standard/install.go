@@ -3,7 +3,7 @@ package standard
 import (
 	"fmt"
 	"io/fs"
-	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -18,7 +18,7 @@ import (
 // install can be kept whole (Bundle) and made again after a restart.
 type Library struct {
 	builtin, fixtureFS, setFS fs.FS
-	dir                       string
+	folder                    pack.Folder
 	sets                      []*Set
 	// fixtures are the built-in packs' cases, and local the folder's.
 	fixtures, local []*packtest.Fixtures
@@ -27,13 +27,20 @@ type Library struct {
 }
 
 // NewLibrary reads the sets and the fixtures once; the packs are read at
-// each install, so an install takes the folder as it is then.
+// each install, so an install takes the folder as it is then. dir is the
+// estate's packs folder on disk, "" for none.
 func NewLibrary(builtin, fixtures, sets fs.FS, dir string) (*Library, error) {
+	return NewLibraryFrom(builtin, fixtures, sets, pack.Dir(dir))
+}
+
+// NewLibraryFrom is NewLibrary over a packs folder held anywhere, on disk
+// or in memory.
+func NewLibraryFrom(builtin, fixtures, sets fs.FS, folder pack.Folder) (*Library, error) {
 	parsed, err := ReadSets(sets, builtin)
 	if err != nil {
 		return nil, err
 	}
-	l := &Library{builtin: builtin, fixtureFS: fixtures, setFS: sets, dir: dir, sets: parsed, localRaw: map[string][]byte{}}
+	l := &Library{builtin: builtin, fixtureFS: fixtures, setFS: sets, folder: folder, sets: parsed, localRaw: map[string][]byte{}}
 	paths, err := fs.Glob(fixtures, "*.yaml")
 	if err != nil {
 		return nil, err
@@ -49,23 +56,23 @@ func NewLibrary(builtin, fixtures, sets fs.FS, dir string) (*Library, error) {
 		}
 		l.fixtures = append(l.fixtures, f)
 	}
-	if dir != "" {
-		local, err := filepath.Glob(filepath.Join(dir, "testdata", "*.yaml"))
+	if folder.FS != nil {
+		local, err := fs.Glob(folder.FS, "testdata/*.yaml")
 		if err != nil {
 			return nil, err
 		}
 		sort.Strings(local)
-		for _, path := range local {
-			raw, err := os.ReadFile(path)
+		for _, name := range local {
+			raw, err := fs.ReadFile(folder.FS, name)
 			if err != nil {
 				return nil, err
 			}
-			f, err := packtest.Parse(raw, path)
+			f, err := packtest.Parse(raw, filepath.Join(folder.Path, name))
 			if err != nil {
 				return nil, err
 			}
 			l.local = append(l.local, f)
-			l.localRaw[filepath.Base(path)] = raw
+			l.localRaw[path.Base(name)] = raw
 		}
 	}
 	return l, nil
@@ -146,7 +153,7 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 	set := &pack.Set{Params: map[string]map[string]any{}}
 	if len(ids) > 0 {
 		var err error
-		if set, err = pack.Load(l.builtin, l.dir, ids); err != nil {
+		if set, err = pack.LoadFrom(l.builtin, l.folder, ids); err != nil {
 			return nil, err
 		}
 		if set.Params == nil {

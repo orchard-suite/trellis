@@ -89,6 +89,8 @@ func TestAKeptEditionIsMadeAgainWithoutItsFolder(t *testing.T) {
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
+	// A board's disk may be read only: the restore writes nothing.
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "no-such-folder"))
 	got, err := Restore(b)
 	if err != nil {
 		t.Fatalf("the kept edition was not made again: %v", err)
@@ -100,7 +102,7 @@ func TestAKeptEditionIsMadeAgainWithoutItsFolder(t *testing.T) {
 		t.Fatalf("restored params %v lines %v", got.Set.Params["security"], got.Set.Lines["clock.unnamed"])
 	}
 	c, _ := got.Set.Pack("clocks")
-	if c.Source != "kept: clocks.yaml" || c.Hash != p.Hash {
+	if c.Source != "kept/clocks.yaml" || c.Hash != p.Hash {
 		t.Fatalf("restored clocks from %q at %s", c.Source, c.Hash)
 	}
 }

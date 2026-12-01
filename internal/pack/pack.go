@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -617,7 +618,27 @@ type Tuning struct {
 // judges changes handed in, not the estate (LoadGate). The folder's tuning,
 // when it has one, is laid over the packs switched on.
 func Load(builtin fs.FS, dir string, on []string) (*Set, error) {
-	all, err := ReadAll(builtin, dir)
+	return LoadFrom(builtin, Dir(dir), on)
+}
+
+// Folder is an estate's packs folder: its files, and the path its packs
+// are named by. The zero Folder is no folder.
+type Folder struct {
+	FS   fs.FS
+	Path string
+}
+
+// Dir is the folder at dir on disk; "" is none.
+func Dir(dir string) Folder {
+	if dir == "" {
+		return Folder{}
+	}
+	return Folder{FS: os.DirFS(dir), Path: dir}
+}
+
+// LoadFrom is Load over a folder held anywhere, on disk or in memory.
+func LoadFrom(builtin fs.FS, f Folder, on []string) (*Set, error) {
+	all, err := readAll(builtin, f)
 	if err != nil {
 		return nil, err
 	}
@@ -634,14 +655,14 @@ func Load(builtin fs.FS, dir string, on []string) (*Set, error) {
 			return nil, fmt.Errorf("pack %s is a gate pack: it judges changes handed in, so name it in gate.packs", id)
 		}
 	}
-	return pick(all, dir, on, false)
+	return pick(all, f, on, false)
 }
 
 // LoadGate reads the packs as Load does and switches on the gate's: the
 // built-in base gate pack first, which always counts, then the estate's
 // gate packs on names, in order. The folder's tuning is laid over them.
 func LoadGate(builtin fs.FS, dir string, on []string) (*Set, error) {
-	all, err := ReadAll(builtin, dir)
+	all, err := readAll(builtin, Dir(dir))
 	if err != nil {
 		return nil, err
 	}
@@ -658,13 +679,17 @@ func LoadGate(builtin fs.FS, dir string, on []string) (*Set, error) {
 		}
 		ids = append(ids, id)
 	}
-	return pick(all, dir, ids, true)
+	return pick(all, Dir(dir), ids, true)
 }
 
 // ReadAll reads every built-in pack, then the estate's, by id, board and
 // gate packs alike. No estate pack replaces the base gate pack, so its
 // rules hold in every estate.
 func ReadAll(builtin fs.FS, dir string) (map[string]*Pack, error) {
+	return readAll(builtin, Dir(dir))
+}
+
+func readAll(builtin fs.FS, f Folder) (map[string]*Pack, error) {
 	all := map[string]*Pack{}
 	// Packs sit at the top of the folder; testdata and the like below it
 	// are not packs.
@@ -695,10 +720,10 @@ func ReadAll(builtin fs.FS, dir string) (map[string]*Pack, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dir == "" {
+	if f.FS == nil {
 		return all, nil
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.ReadDir(f.FS, ".")
 	if err != nil {
 		return nil, fmt.Errorf("packs: %w", err)
 	}
@@ -706,8 +731,8 @@ func ReadAll(builtin fs.FS, dir string) (map[string]*Pack, error) {
 		if e.IsDir() || !isYAML(e.Name()) || e.Name() == TuningFile {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
-		data, err := os.ReadFile(path)
+		path := filepath.Join(f.Path, e.Name())
+		data, err := fs.ReadFile(f.FS, e.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -726,7 +751,7 @@ func ReadAll(builtin fs.FS, dir string) (map[string]*Pack, error) {
 // pick makes the set of the packs on names, in order, with the folder's
 // tuning; gate says which side the set is, so tuning for the other side's
 // packs is left to it.
-func pick(all map[string]*Pack, dir string, on []string, gate bool) (*Set, error) {
+func pick(all map[string]*Pack, f Folder, on []string, gate bool) (*Set, error) {
 	set := &Set{}
 	rules := map[string]string{}
 	for _, id := range on {
@@ -747,8 +772,8 @@ func pick(all map[string]*Pack, dir string, on []string, gate bool) (*Set, error
 		}
 		set.Packs = append(set.Packs, p)
 	}
-	if dir != "" {
-		if err := set.tune(filepath.Join(dir, TuningFile), all, gate); err != nil {
+	if f.FS != nil {
+		if err := set.tune(f, all, gate); err != nil {
 			return nil, err
 		}
 	}
@@ -757,9 +782,10 @@ func pick(all map[string]*Pack, dir string, on []string, gate bool) (*Set, error
 
 // tune reads the tuning file at path, when there is one. Tuning for a pack
 // of the other side, gate or board, is that side's, and left out here.
-func (s *Set) tune(path string, all map[string]*Pack, gate bool) error {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+func (s *Set) tune(f Folder, all map[string]*Pack, gate bool) error {
+	path := filepath.Join(f.Path, TuningFile)
+	data, err := fs.ReadFile(f.FS, TuningFile)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {

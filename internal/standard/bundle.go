@@ -3,11 +3,12 @@ package standard
 import (
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
+	"testing/fstest"
 	"time"
+
+	"github.com/orchard-suite/trellis/internal/pack"
 )
 
 // Bundle is an installed edition kept whole: the edition and every file
@@ -49,55 +50,62 @@ func (l *Library) Bundle(ed *Edition, at time.Time) (*Bundle, error) {
 	if b.Sets, err = yamlFiles(l.setFS); err != nil {
 		return nil, err
 	}
-	if l.dir != "" {
-		if b.Estate, err = yamlFiles(os.DirFS(l.dir)); err != nil {
+	if l.folder.FS != nil {
+		if b.Estate, err = yamlFiles(l.folder.FS); err != nil {
 			return nil, err
 		}
 	}
 	return b, nil
 }
 
-// Restore makes the kept install again, from the bundle's files alone, and
-// holds every pack to its cases as any install does.
+// Restore makes the kept install again, from the bundle's files alone and
+// in memory, since a board's disk may be read only, and holds every pack to
+// its cases as any install does. Its own packs are named kept/<file>.
 func Restore(b *Bundle) (*Installed, error) {
-	root, err := os.MkdirTemp("", "trellis-kept-")
+	held := func(files map[string][]byte, under string) (fstest.MapFS, error) {
+		out := fstest.MapFS{}
+		for name, data := range files {
+			if name != path.Base(name) || strings.HasPrefix(name, ".") {
+				return nil, fmt.Errorf("kept edition %s: %q is not a file name", b.Ref(), name)
+			}
+			out[path.Join(under, name)] = &fstest.MapFile{Data: data, Mode: 0o444}
+		}
+		return out, nil
+	}
+	builtin, err := held(b.Builtin, ".")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(root)
-	folders := map[string]map[string][]byte{
-		"builtin": b.Builtin, "builtin/testdata": b.BuiltinCases, "sets": b.Sets,
-		"estate": b.Estate, "estate/testdata": b.EstateCases,
+	cases, err := held(b.BuiltinCases, ".")
+	if err != nil {
+		return nil, err
 	}
-	for dir, files := range folders {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+	sets, err := held(b.Sets, ".")
+	if err != nil {
+		return nil, err
+	}
+	folder := pack.Folder{}
+	if len(b.Estate) > 0 || len(b.EstateCases) > 0 {
+		estate, err := held(b.Estate, ".")
+		if err != nil {
 			return nil, err
 		}
-		for name, data := range files {
-			if name != path.Base(name) || strings.HasPrefix(name, ".") {
-				return nil, fmt.Errorf("kept edition: %q is not a file name", name)
-			}
-			if err := os.WriteFile(filepath.Join(root, dir, name), data, 0o600); err != nil {
-				return nil, err
-			}
+		own, err := held(b.EstateCases, "testdata")
+		if err != nil {
+			return nil, err
 		}
+		for k, v := range own {
+			estate[k] = v
+		}
+		folder = pack.Folder{FS: estate, Path: "kept"}
 	}
-	estate := ""
-	if len(b.Estate) > 0 {
-		estate = filepath.Join(root, "estate")
-	}
-	lib, err := NewLibrary(os.DirFS(filepath.Join(root, "builtin")), os.DirFS(filepath.Join(root, "builtin/testdata")), os.DirFS(filepath.Join(root, "sets")), estate)
+	lib, err := NewLibraryFrom(builtin, cases, sets, folder)
 	if err != nil {
 		return nil, fmt.Errorf("kept edition %s: %w", b.Ref(), err)
 	}
 	in, err := lib.Install(b.Edition)
 	if err != nil {
 		return nil, fmt.Errorf("kept edition %s: %w", b.Ref(), err)
-	}
-	for _, p := range in.Set.Packs {
-		if rest, ok := strings.CutPrefix(p.Source, filepath.Join(root, "estate")+string(filepath.Separator)); ok {
-			p.Source = "kept: " + rest
-		}
 	}
 	return in, nil
 }
