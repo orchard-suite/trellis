@@ -23,12 +23,12 @@ func accessFixture() (Access, []Namespace) {
 	must(`[
 	 {"metadata":{"name":"deployer"},"rules":[{"verbs":["get","list","patch"],"apiGroups":["apps"],"resources":["deployments"]},{"verbs":["get"],"apiGroups":[""],"resources":["pods"]}]},
 	 {"metadata":{"name":"reader"},"rules":[{"verbs":["get","list","watch"],"apiGroups":["*"],"resources":["*"]}]},
-	 {"metadata":{"name":"impersonate-ops"},"rules":[{"verbs":["impersonate"],"apiGroups":[""],"resources":["users"],"resourceNames":["u-1"]},{"verbs":["impersonate"],"apiGroups":["authentication.k8s.io"],"resources":["userextras/username"],"resourceNames":["ops-agent"]}]},
+	 {"metadata":{"name":"impersonate-ops"},"rules":[{"verbs":["impersonate"],"apiGroups":[""],"resources":["users"],"resourceNames":["u-1"]},{"verbs":["impersonate"],"apiGroups":["authentication.k8s.io"],"resources":["userextras/username"],"resourceNames":["ops-agent"]},{"verbs":["impersonate"],"apiGroups":["authentication.k8s.io"],"resources":["userextras/principalid"],"resourceNames":["system://cluster-a","local://u-1"]},{"verbs":["impersonate"],"apiGroups":["authentication.k8s.io"],"resources":["userextras/requesthost"]}]},
 	 {"metadata":{"name":"health"},"rules":[{"verbs":["get"],"nonResourceURLs":["/healthz"]}]}
 	]`, &a.ClusterRoles)
 	must(`[{"metadata":{"name":"own","namespace":"apps"},"rules":[{"verbs":["create","delete"],"apiGroups":[""],"resources":["configmaps"]}]}]`, &a.Roles)
 	must(`[
-	 {"metadata":{"name":"web-deploys"},"roleRef":{"kind":"ClusterRole","name":"deployer"},"subjects":[{"kind":"ServiceAccount","name":"web","namespace":"apps"}]},
+	 {"metadata":{"name":"web-deploys","labels":{"example.test/bootstrapping":"defaults"},"annotations":{"argocd.argoproj.io/tracking-id":"platform-web:rbac.authorization.k8s.io/ClusterRoleBinding:/web-deploys","objectset.rio.cattle.io/applied":"H4sI"}},"roleRef":{"kind":"ClusterRole","name":"deployer"},"subjects":[{"kind":"ServiceAccount","name":"web","namespace":"apps"}]},
 	 {"metadata":{"name":"viewers"},"roleRef":{"kind":"ClusterRole","name":"reader"},"subjects":[{"kind":"Group","name":"viewers"},{"kind":"ServiceAccount","name":"reports","namespace":"apps"}]},
 	 {"metadata":{"name":"ops-impersonation"},"roleRef":{"kind":"ClusterRole","name":"impersonate-ops"},"subjects":[{"kind":"ServiceAccount","name":"proxy","namespace":"edge"}]},
 	 {"metadata":{"name":"gone"},"roleRef":{"kind":"ClusterRole","name":"not-there"},"subjects":[{"kind":"User","name":"u-1"}]}
@@ -73,6 +73,12 @@ func TestShapeAccess(t *testing.T) {
 	if len(web.Writes) != 1 || web.Writes[0].Namespace != "*" || web.Writes[0].Verbs[0] != "patch" || len(web.Writes[0].Verbs) != 1 || web.Writes[0].Binding != "ClusterRoleBinding/web-deploys" {
 		t.Errorf("web patches deployments everywhere, and only that changes: %+v", web.Writes)
 	}
+	if g := web.Writes[0]; g.BindingLabels["example.test/bootstrapping"] != "defaults" || g.BindingAnnotations["argocd.argoproj.io/tracking-id"] == "" {
+		t.Errorf("a grant carries what made its binding: %+v", g)
+	}
+	if _, ok := web.Writes[0].BindingAnnotations["objectset.rio.cattle.io/applied"]; ok {
+		t.Error("a copy of the whole binding is not a fact")
+	}
 	if web.Labels["team"] != "web" || web.Annotations["argocd.argoproj.io/tracking-id"] == "" {
 		t.Errorf("web carries its namespace's labels and annotations: %+v", web)
 	}
@@ -90,7 +96,7 @@ func TestShapeAccess(t *testing.T) {
 	}
 
 	proxy := principal(t, e, "cluster-a/ServiceAccount/edge/proxy")
-	if len(proxy.Writes) != 2 || proxy.Writes[0].Verbs[0] != "impersonate" {
+	if len(proxy.Writes) != 4 || proxy.Writes[0].Verbs[0] != "impersonate" {
 		t.Errorf("impersonating a user counts as a write: %+v", proxy.Writes)
 	}
 	if len(proxy.ActsAs) != 1 || proxy.ActsAs[0] != "ops-agent" {
@@ -100,6 +106,15 @@ func TestShapeAccess(t *testing.T) {
 	u := principal(t, e, "cluster-a/User/u-1")
 	if len(u.Writes) != 0 || len(u.Aliases) != 1 || u.Aliases[0] != "ops-agent" {
 		t.Errorf("u-1's role is gone, so it writes nothing, and the impersonation rule names it: %+v", u)
+	}
+	if ids := u.Extras["principalid"]; len(ids) != 2 || ids[0] != "local://u-1" || ids[1] != "system://cluster-a" {
+		t.Errorf("u-1 carries every extra a proxy may claim for it, sorted: %+v", u.Extras)
+	}
+	if _, ok := u.Extras["requesthost"]; ok {
+		t.Errorf("an extra the rule names no value for says nothing: %+v", u.Extras)
+	}
+	if len(u.Extras["username"]) != 1 {
+		t.Errorf("the username extra is an extra too: %+v", u.Extras)
 	}
 }
 

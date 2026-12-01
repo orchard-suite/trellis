@@ -57,33 +57,38 @@ type Access struct {
 
 // Grant is one rule that lets a principal change something: its verbs
 // that change, what it is on, where, and the binding and role it comes
-// through. Namespace is "*" for every namespace and the cluster's own
+// through, with the binding's labels and annotations, which say what made
+// it. Namespace is "*" for every namespace and the cluster's own
 // resources.
 type Grant struct {
-	Verbs         []string `json:"verbs"`
-	APIGroups     []string `json:"api_groups"`
-	Resources     []string `json:"resources"`
-	ResourceNames []string `json:"resource_names"`
-	Namespace     string   `json:"namespace"`
-	Binding       string   `json:"binding"`
-	Role          string   `json:"role"`
+	Verbs              []string          `json:"verbs"`
+	APIGroups          []string          `json:"api_groups"`
+	Resources          []string          `json:"resources"`
+	ResourceNames      []string          `json:"resource_names"`
+	Namespace          string            `json:"namespace"`
+	Binding            string            `json:"binding"`
+	Role               string            `json:"role"`
+	BindingLabels      map[string]string `json:"binding_labels"`
+	BindingAnnotations map[string]string `json:"binding_annotations"`
 }
 
 // Principal is the cluster_access fact: who it is, the labels and
 // annotations of its own namespace, the names it is known by where the
-// cluster's impersonation rules give one, the users it may act as by
+// cluster's impersonation rules give one, every user extra those rules let
+// a proxy claim for it (by the extra's key), the users it may act as by
 // impersonating them (by those names where given, else by user), and its
 // grants that change something outside its own namespace.
 type Principal struct {
-	Cluster     string            `json:"cluster"`
-	Kind        string            `json:"kind"`
-	Namespace   string            `json:"namespace"`
-	Name        string            `json:"name"`
-	Labels      map[string]string `json:"labels"`
-	Annotations map[string]string `json:"annotations"`
-	Aliases     []string          `json:"aliases"`
-	ActsAs      []string          `json:"acts_as"`
-	Writes      []Grant           `json:"writes"`
+	Cluster     string              `json:"cluster"`
+	Kind        string              `json:"kind"`
+	Namespace   string              `json:"namespace"`
+	Name        string              `json:"name"`
+	Labels      map[string]string   `json:"labels"`
+	Annotations map[string]string   `json:"annotations"`
+	Aliases     []string            `json:"aliases"`
+	Extras      map[string][]string `json:"extras"`
+	ActsAs      []string            `json:"acts_as"`
+	Writes      []Grant             `json:"writes"`
 }
 
 // changing are the verbs that change something, or that let their holder
@@ -91,7 +96,18 @@ type Principal struct {
 var changing = map[string]bool{"*": true, "create": true, "update": true, "patch": true, "delete": true, "deletecollection": true, "bind": true, "escalate": true, "impersonate": true}
 
 // noisy annotations are copies of a whole object, never a fact about it.
-var noisy = map[string]bool{"kubectl.kubernetes.io/last-applied-configuration": true}
+var noisy = map[string]bool{"kubectl.kubernetes.io/last-applied-configuration": true, "objectset.rio.cattle.io/applied": true}
+
+// withoutNoise copies an object's labels or annotations, leaving out the noisy ones.
+func withoutNoise(m map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		if !noisy[k] {
+			out[k] = v
+		}
+	}
+	return out
+}
 
 // readAccess reads the RBAC API and shapes it. A cluster that refuses the
 // read is a gap on every principal, never a failed run.
@@ -158,6 +174,7 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 
 	byKey := map[string]*Principal{}
 	aliases := map[string]map[string]bool{}
+	extras := map[string]map[string]map[string]bool{}
 	for _, bd := range all {
 		rules := rulesOf(bd)
 		bindingName := "ClusterRoleBinding/" + bd.b.Metadata.Name
@@ -166,30 +183,51 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 		}
 		roleName := bd.b.RoleRef.Kind + "/" + bd.b.RoleRef.Name
 		// A role that lets its holder impersonate one user with the extra
-		// username names that user: the name a sign-in proxy gives it.
+		// username names that user: the name a sign-in proxy gives it. Every
+		// extra it may claim with names is said of that user too.
 		var users, names []string
+		claims := map[string][]string{}
 		for _, r := range rules {
 			if !hasAny(r.Verbs, "impersonate", "*") {
 				continue
 			}
 			for _, res := range r.Resources {
-				switch res {
-				case "users":
+				switch {
+				case res == "users":
 					users = append(users, r.ResourceNames...)
-				case "userextras/username":
-					names = append(names, r.ResourceNames...)
+				case strings.HasPrefix(res, "userextras/"):
+					key := strings.TrimPrefix(res, "userextras/")
+					claims[key] = append(claims[key], r.ResourceNames...)
+					if key == "username" {
+						names = append(names, r.ResourceNames...)
+					}
 				}
 			}
 		}
-		if len(users) == 1 && len(names) > 0 {
+		if len(users) == 1 {
 			k := principalKey(cluster, "User", "", users[0])
-			if aliases[k] == nil {
+			if len(names) > 0 && aliases[k] == nil {
 				aliases[k] = map[string]bool{}
 			}
 			for _, n := range names {
 				aliases[k][n] = true
 			}
+			for key, vals := range claims {
+				if len(vals) == 0 {
+					continue
+				}
+				if extras[k] == nil {
+					extras[k] = map[string]map[string]bool{}
+				}
+				if extras[k][key] == nil {
+					extras[k][key] = map[string]bool{}
+				}
+				for _, v := range vals {
+					extras[k][key][v] = true
+				}
+			}
 		}
+		bindingLabels, bindingAnnotations := withoutNoise(bd.b.Metadata.Labels), withoutNoise(bd.b.Metadata.Annotations)
 		actsAs := users
 		if len(users) == 1 && len(names) > 0 {
 			actsAs = names
@@ -205,16 +243,10 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 			key := principalKey(cluster, s.Kind, ns, s.Name)
 			pr, ok := byKey[key]
 			if !ok {
-				pr = &Principal{Cluster: cluster, Kind: s.Kind, Namespace: ns, Name: s.Name, Labels: map[string]string{}, Annotations: map[string]string{}, Aliases: []string{}, ActsAs: []string{}, Writes: []Grant{}}
+				pr = &Principal{Cluster: cluster, Kind: s.Kind, Namespace: ns, Name: s.Name, Labels: map[string]string{}, Annotations: map[string]string{}, Aliases: []string{}, Extras: map[string][]string{}, ActsAs: []string{}, Writes: []Grant{}}
 				if n, ok := nsMeta[ns]; ok && ns != "" {
-					for k, v := range n.Metadata.Labels {
-						pr.Labels[k] = v
-					}
-					for k, v := range n.Metadata.Annotations {
-						if !noisy[k] {
-							pr.Annotations[k] = v
-						}
-					}
+					pr.Labels = withoutNoise(n.Metadata.Labels)
+					pr.Annotations = withoutNoise(n.Metadata.Annotations)
 				}
 				byKey[key] = pr
 			}
@@ -240,7 +272,7 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 				if len(verbs) == 0 || len(r.Resources) == 0 {
 					continue
 				}
-				pr.Writes = append(pr.Writes, Grant{Verbs: verbs, APIGroups: orEmpty(r.APIGroups), Resources: r.Resources, ResourceNames: orEmpty(r.ResourceNames), Namespace: where, Binding: bindingName, Role: roleName})
+				pr.Writes = append(pr.Writes, Grant{Verbs: verbs, APIGroups: orEmpty(r.APIGroups), Resources: r.Resources, ResourceNames: orEmpty(r.ResourceNames), Namespace: where, Binding: bindingName, Role: roleName, BindingLabels: bindingLabels, BindingAnnotations: bindingAnnotations})
 			}
 		}
 	}
@@ -256,6 +288,12 @@ func ShapeAccess(e *estate.Writer, cluster string, a Access, namespaces []Namesp
 			pr.Aliases = append(pr.Aliases, n)
 		}
 		sort.Strings(pr.Aliases)
+		for key, vals := range extras[k] {
+			for v := range vals {
+				pr.Extras[key] = append(pr.Extras[key], v)
+			}
+			sort.Strings(pr.Extras[key])
+		}
 		sort.Strings(pr.ActsAs)
 		title := pr.Name
 		if pr.Namespace != "" {
