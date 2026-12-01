@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.10.1](https://github.com/orchard-suite/trellis/compare/v6.10.0...v6.10.1) (2026-12-01)
+
+### Bug Fixes
+
+* **trellis:** restore the kept edition in memory ([9e8678b](https://github.com/orchard-suite/trellis/commit/9e8678b6fcf8896d0875db7f8be3f1221bb1ae0c))
+
 ## [6.10.0](https://github.com/orchard-suite/trellis/compare/v6.9.0...v6.10.0) (2026-12-01)
 
 ### Features
