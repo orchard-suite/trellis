@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.10.0](https://github.com/orchard-suite/trellis/compare/v6.9.0...v6.10.0) (2026-12-01)
+
+### Features
+
+* **trellis:** keep the last good edition across restarts ([9e3175e](https://github.com/orchard-suite/trellis/commit/9e3175eca9ade9e800b4dc5d0335cd5b69567651))
+
 ## [6.9.0](https://github.com/orchard-suite/trellis/compare/v6.8.0...v6.9.0) (2026-12-01)
 
 ### Features
