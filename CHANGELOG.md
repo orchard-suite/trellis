@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.12.0](https://github.com/orchard-suite/trellis/compare/v6.11.1...v6.12.0) (2026-12-02)
+
+### Features
+
+* **trellis:** waive only the rules an exception names ([4ee1349](https://github.com/orchard-suite/trellis/commit/4ee13491eda9e5414381ca272bb7513b220fce6a))
+
 ## [6.11.1](https://github.com/orchard-suite/trellis/compare/v6.11.0...v6.11.1) (2026-12-02)
 
 ### Bug Fixes
