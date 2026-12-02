@@ -87,6 +87,9 @@ type Exception struct {
 		Records []string `json:"records"`
 		Things  []string `json:"things"`
 	} `json:"covers"`
+	// Rules are the entries of the line's checkedBy it bends; none is
+	// every rule that checks the line.
+	Rules     []string   `json:"rules"`
 	Reason    string     `json:"reason"`
 	Safeguard string     `json:"safeguard"`
 	Ends      string     `json:"ends"`
