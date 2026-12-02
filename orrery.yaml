@@ -26,3 +26,98 @@ consumes:
 - github/api
 - github/ghcr
 - azure/key-vault
+# What trellis lets people and agents do (decision ORC-1011). Rule packs
+# are content, not surfaces. `api` is every route of the session port, the
+# machine door, and the control port, as `METHOD /path`; `pages` are the
+# board's views by title; `commands` are the CLI's. The probes, the page's
+# shell and static files, the install files, the browser telemetry relay,
+# `trellis serve`, and `trellis version` are plumbing and belong to no
+# feature.
+areas:
+- id: board
+  title: The board
+- id: pipeline
+  title: In a repository's pipeline
+- id: judge
+  title: The judge
+- id: standard
+  title: The standard
+features:
+- id: overview
+  title: Overview
+  area: board
+  status: released
+  surfaces:
+    api: [GET /v1/board]
+    pages: [Overview]
+- id: findings
+  title: Findings
+  area: board
+  status: released
+  surfaces:
+    api: [GET /v1/findings]
+    pages: [Findings]
+- id: subjects
+  title: Subjects and their history
+  area: board
+  status: released
+  surfaces:
+    api: [GET /v1/subject, GET /v1/history]
+    pages: [Subjects]
+- id: owners
+  title: Owners
+  area: board
+  status: released
+  surfaces:
+    pages: [Owners]
+- id: rules
+  title: Rules
+  area: board
+  status: released
+  surfaces:
+    api: [GET /v1/rules]
+    pages: [Rules]
+- id: waivers
+  title: Waivers
+  area: board
+  status: released
+  surfaces:
+    pages: [Waivers]
+- id: refresh
+  title: A pass on demand
+  area: board
+  status: released
+  surfaces:
+    api: [POST /v1/refresh]
+    commands: [trellis refresh]
+- id: check
+  title: Repository check
+  area: pipeline
+  status: released
+  surfaces:
+    commands: [trellis check, trellis schema]
+- id: change-judgment
+  title: Judging a change
+  area: judge
+  status: released
+  surfaces:
+    api: [POST /v1/judge]
+    commands: [trellis judge]
+- id: replay
+  title: Replay
+  area: judge
+  status: released
+  surfaces:
+    commands: [trellis replay]
+- id: sets
+  title: Built-in sets
+  area: standard
+  status: released
+  surfaces:
+    commands: [trellis sets]
+- id: pack-trials
+  title: Pack fixtures and trials
+  area: standard
+  status: released
+  surfaces:
+    commands: [trellis test, trellis once]
