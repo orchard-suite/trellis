@@ -1,7 +1,8 @@
 // Package vantage reads the exceptions a Vantage hub holds, the estate's
 // authoritative store of them, as waivers. An exception bends one line of
-// the standard on the things it names; the judge sets it aside on every
-// rule that checks the line. The board makes this source from its
+// the standard on the things it names; the judge sets it aside on the
+// rules of the line it names, or on every rule that checks the line when
+// it names none. The board makes this source from its
 // standard settings, beside the sources it reads in order, and names it
 // the authoritative store, so a waiver from any other store counts only
 // with an exception behind it.
@@ -63,7 +64,7 @@ func (s *Source) Collect(ctx context.Context, w *estate.Writer) error {
 func Waivers(exs []standard.Exception) []estate.Waiver {
 	var out []estate.Waiver
 	for _, ex := range exs {
-		base := estate.Waiver{Line: ex.Line.Ref, Reason: ex.Reason, Owner: ex.GrantedBy, ID: ex.ID}
+		base := estate.Waiver{Line: ex.Line.Ref, Rules: ex.Rules, Reason: ex.Reason, Owner: ex.GrantedBy, ID: ex.ID}
 		if ex.Granted != nil {
 			base.GrantedAt = *ex.Granted
 		}

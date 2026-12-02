@@ -1,7 +1,9 @@
 package judge
 
 import (
+	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -613,6 +615,52 @@ func TestAnExceptionToALineCoversEveryRuleThatChecksIt(t *testing.T) {
 		if len(st.Lines) != 1 {
 			t.Errorf("rule %s names lines %+v", st.Rule, st.Lines)
 		}
+	}
+}
+
+func TestAnExceptionThatNamesRulesWaivesOnlyThoseRulesOfItsLine(t *testing.T) {
+	now := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	e := estate.New(now)
+	for _, k := range []string{"a", "b"} {
+		_ = e.Writer("src").Subject("image", k, k).Set("scan", map[string]any{"kev": 1, "age": 99})
+	}
+	ends := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	e.Writer("vantage").AddWaivers([]estate.Waiver{
+		{Line: "ACME-3001", Rules: []string{"security.image.kev"}, Subject: "a", Reason: "r", Owner: "o", ExpiresAt: ends},
+		{Line: "ACME-3001", Rules: []string{"security.image.gone"}, Subject: "b", Reason: "a rule the line dropped", Owner: "o", ExpiresAt: ends},
+	})
+	s := set(t, security)
+	line := pack.Line{Ref: "ACME-3001", From: "acme@1"}
+	s.Lines = map[string][]pack.Line{"image.kev": {line}, "image.fresh": {line}}
+	o := board(s)
+	o.Exceptions = "vantage"
+	ev := Evaluate(e, s, o)
+	states := map[string]State{}
+	for k, f := range byKey(ev) {
+		states[k] = f.State
+	}
+	want := map[string]State{"image.kev/a": Waived, "image.fresh/a": Open, "image.kev/b": Open, "image.fresh/b": Open}
+	if !reflect.DeepEqual(states, want) {
+		t.Errorf("states %v, want %v: only the named rule is waived, and a stray name waives nothing", states, want)
+	}
+	waived := map[string]int{}
+	for _, st := range ev.Rules {
+		waived[st.Rule] = st.Waived
+	}
+	if waived["image.kev"] != 1 || waived["image.fresh"] != 0 {
+		t.Errorf("rule waivers %v, want image.kev 1 and image.fresh 0", waived)
+	}
+	var views []string
+	for _, v := range ev.Waivers {
+		views = append(views, fmt.Sprintf("%s/%s %s %d %s", v.Rule, v.Subject, v.Status, v.Covers, v.Problem))
+	}
+	sort.Strings(views)
+	wantViews := []string{
+		"image.kev/a active 1 ",
+		"security.image.gone/b rejected 0 it bends security.image.gone on line ACME-3001, which checks the line under no rule switched on",
+	}
+	if !reflect.DeepEqual(views, wantViews) {
+		t.Errorf("waivers %q\nwant %q", views, wantViews)
 	}
 }
 

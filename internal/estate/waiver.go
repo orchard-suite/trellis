@@ -27,7 +27,11 @@ type Waiver struct {
 	// Line is the line of the standard it bends, when it bends a line and
 	// not one rule: the judge sets it aside on every rule that checks the
 	// line, each as a waiver of its own.
-	Line     string   `json:"line,omitempty"`
+	Line string `json:"line,omitempty"`
+	// Rules narrows a waiver on a Line to the rules it names, as entries of
+	// the line's checked_by (a pack, pack.tier, or pack.rule); none is
+	// every rule that checks the line.
+	Rules    []string `json:"rules,omitempty"`
 	Subject  string   `json:"subject"`
 	Reason   string   `json:"reason"`
 	Owner    string   `json:"owner"`

@@ -672,13 +672,19 @@ standard:
 
 With a standard, the hub is the estate's one authoritative store of
 exceptions. An exception bends one line on the things it names; trellis
-sets it aside on every rule that checks the line. A thing is a subject's
+sets it aside on every rule that checks the line, or, when it names
+`rules`, only on those. A rule is named as the line's `checked_by` names
+it (a pack, `pack.tier`, or `pack.rule`). A named rule that no longer
+checks the line, because the line dropped it or its pack is off, waives
+nothing: the board lists it as not counting, with why, and the line's
+other rules stay judged. A thing is a subject's
 key as the board shows it, or the key, `#`, and text the finding's detail
 holds, to bend the line on one finding only, as a waiver's `match` does:
 
 ```markdown
 ---
 line: ACME-3001
+rules: [interfaces.api.breaking]
 covers:
   scope: organization:acme
   things: ["github/acme/app/v1#GET /v1/builds is gone"]

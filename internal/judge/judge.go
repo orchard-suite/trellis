@@ -8,6 +8,7 @@ package judge
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -737,7 +738,9 @@ func Evaluate(e *estate.Estate, set *pack.Set, o Options) Evaluation {
 
 // sortWaivers sets aside every waiver that does not count, with why, and
 // indexes the rest by the finding they cover. A waiver that bends a line
-// becomes one waiver per rule that checks the line. With an authoritative
+// becomes one waiver per rule that checks the line, or per rule it names
+// that checks the line; a rule it names that does not is set aside, never
+// widened to the line's other rules. With an authoritative
 // store, a waiver from another counts only with one from that store behind
 // it.
 func sortWaivers(e *estate.Estate, set *pack.Set, rules map[string]*pack.Rule, o Options) (map[string][]estate.Waiver, []WaiverView) {
@@ -752,10 +755,16 @@ func sortWaivers(e *estate.Estate, set *pack.Set, rules map[string]*pack.Rule, o
 			all = append(all, WaiverView{Waiver: w, Status: WaiverRejected, Problem: "it bends line " + w.Line + ", which no rule switched on checks"})
 			continue
 		}
-		for _, id := range ids {
+		named, strays := narrowed(set, w, ids)
+		for _, id := range named {
 			r := w
 			r.Rule = id
 			all = append(all, WaiverView{Waiver: r})
+		}
+		for _, entry := range strays {
+			r := w
+			r.Rule = entry
+			all = append(all, WaiverView{Waiver: r, Status: WaiverRejected, Problem: "it bends " + entry + " on line " + w.Line + ", which checks the line under no rule switched on"})
 		}
 	}
 	backed := map[string]bool{}
@@ -795,6 +804,33 @@ func sortWaivers(e *estate.Estate, set *pack.Set, rules map[string]*pack.Rule, o
 	}
 	sort.SliceStable(views, func(i, j int) bool { return views[i].Ends().Before(views[j].Ends()) })
 	return active, views
+}
+
+// narrowed is the rules of a line's ids that a waiver bends: all of them
+// when it names none, or those its entries name, with each entry that
+// names no rule of the line.
+func narrowed(set *pack.Set, w estate.Waiver, ids []string) (named, strays []string) {
+	if len(w.Rules) == 0 {
+		return ids, nil
+	}
+	seen := map[string]bool{}
+	for _, entry := range w.Rules {
+		rs, _ := set.Checked(entry)
+		found := false
+		for _, id := range rs {
+			if slices.Contains(ids, id) {
+				found = true
+				if !seen[id] {
+					seen[id] = true
+					named = append(named, id)
+				}
+			}
+		}
+		if !found {
+			strays = append(strays, entry)
+		}
+	}
+	return named, strays
 }
 
 // endKey is a waiver's finding and the day its end falls in, the end

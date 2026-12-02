@@ -86,7 +86,8 @@ never restate it.
   judge names the authoritative store of exceptions in
   `judge.Options.Exceptions`; a waiver from any other store counts only
   with one from it behind it, and a waiver that names a `Line` is set
-  aside on every rule that checks the line.
+  aside on every rule that checks the line, or only on the `Rules` it
+  names; a named rule that does not check the line waives nothing.
 - `internal/gate` is the judge of one change handed in: a platform kit
   change statement made into gate subjects (the change, each effect, each
   unknown part), each effect's proof read from Annals by key before the
