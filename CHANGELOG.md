@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.11.0](https://github.com/orchard-suite/trellis/compare/v6.10.1...v6.11.0) (2026-12-02)
+
+### Features
+
+* **trellis:** declare product areas and features ([ade514a](https://github.com/orchard-suite/trellis/commit/ade514a1a462ed2aa94fa67effdd005fc15ea4b3))
+
 ## [6.10.1](https://github.com/orchard-suite/trellis/compare/v6.10.0...v6.10.1) (2026-12-01)
 
 ### Bug Fixes
