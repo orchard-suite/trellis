@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.11.1](https://github.com/orchard-suite/trellis/compare/v6.11.0...v6.11.1) (2026-12-02)
+
+### Bug Fixes
+
+* **trellis:** reread the cluster token before each call ([b54dca2](https://github.com/orchard-suite/trellis/commit/b54dca2a6b6904d4b28448ac8f7ea1c4bbd88473))
+
 ## [6.11.0](https://github.com/orchard-suite/trellis/compare/v6.10.1...v6.11.0) (2026-12-02)
 
 ### Features
