@@ -106,26 +106,26 @@ func TestAnExemptionCoversOnlyWhereItIsMade(t *testing.T) {
 		{"another management group", exemption("x", asgA, "/providers/Microsoft.Management/managementGroups/other", "", nil), false},
 	}
 	for _, c := range cases {
-		if got := covers(c.e, st); got != c.want {
+		if got := Covers(c.e, st); got != c.want {
 			t.Errorf("%s: covers %v, want %v", c.name, got, c.want)
 		}
 	}
 	member := exemption("x", asgA, "/subscriptions/s", "", nil)
 	member.References = []string{"other"}
-	if covers(member, st) {
+	if Covers(member, st) {
 		t.Error("an exemption for another initiative member covered it")
 	}
 	member.References = []string{"Tags"}
-	if !covers(member, st) {
+	if !Covers(member, st) {
 		t.Error("an exemption for its initiative member did not cover it")
 	}
 	sel := exemption("x", asgA, "/subscriptions/s", "", nil)
 	sel.Selectors = []Selector{{Selectors: []Condition{{Kind: "resourceLocation", NotIn: []string{"CentralUS"}}}}}
-	if covers(sel, st) {
+	if Covers(sel, st) {
 		t.Error("a selector that leaves its location out covered it")
 	}
 	sel.Selectors = append(sel.Selectors, Selector{Selectors: []Condition{{Kind: "resourceLocation", In: []string{"centralus"}}, {Kind: "resourceWithoutLocation", In: []string{"true"}}}})
-	if !covers(sel, st) {
+	if !Covers(sel, st) {
 		t.Error("one selector that holds did not cover it")
 	}
 }

@@ -145,6 +145,9 @@ type Settings struct {
 	// Frameworks name, by initiative name, the framework its compliance
 	// groups are controls of; the initiative's name when unnamed.
 	Frameworks map[string]string
+	// Skip are the assignments, by lower-case name, whose verdicts are
+	// left out.
+	Skip map[string]bool
 }
 
 // Verdict is Azure's verdict of one policy on one resource, over every
@@ -321,7 +324,7 @@ func Shape(r Read, s Settings) (Shaped, error) {
 		}
 		out.Verdicts[k.resource][k.rule] = v
 		if v.State == Exempt && len(v.Uncovered) == 0 {
-			w := s.waiver(covering)
+			w := ExemptionWaiver(covering, s.Owner, s.Control)
 			w.Rule, w.Subject = k.rule, k.resource
 			out.Waivers = append(out.Waivers, w)
 		}
@@ -417,7 +420,7 @@ func verdict(states []State, names map[string]string, exemptions []Exemption) (V
 			v.State = Exempt
 			found := false
 			for _, e := range exemptions {
-				if covers(e, st) {
+				if Covers(e, st) {
 					found = true
 					if !seen[e.ID] {
 						seen[e.ID] = true
@@ -454,11 +457,11 @@ func appendNew(list []string, s string) []string {
 // comes before is the scope it was made at.
 const exemptionPath = "/providers/microsoft.authorization/policyexemptions/"
 
-// covers says whether the exemption is the one behind an exempt state: it
+// Covers says whether the exemption is the one behind an exempt state: it
 // is made on the state's assignment, at a scope above the resource, for
 // the state's initiative member or every member, and its selectors, if
 // any, hold for the resource. A state never names its exemption.
-func covers(e Exemption, st State) bool {
+func Covers(e Exemption, st State) bool {
 	if !strings.EqualFold(e.Assignment, st.Assignment) {
 		return false
 	}
@@ -541,10 +544,12 @@ func containsFold(list []string, s string) bool {
 	return false
 }
 
-// waiver is one or more exemptions that together cover a failure, as one
-// waiver. Several count only if each does: the owner, control, and end
-// are kept only when every part has one, and the end is the earliest.
-func (s Settings) waiver(parts []Exemption) estate.Waiver {
+// ExemptionWaiver is one or more exemptions that together cover a
+// failure, as one waiver; owner and control are the metadata keys that
+// hold an exemption's owner and control. Several count only if each does:
+// the owner, control, and end are kept only when every part has one, and
+// the end is the earliest.
+func ExemptionWaiver(parts []Exemption, ownerKey, controlKey string) estate.Waiver {
 	var w estate.Waiver
 	var reasons, owners, controls, ids []string
 	accepted, other := false, ""
@@ -557,14 +562,14 @@ func (s Settings) waiver(parts []Exemption) estate.Waiver {
 		}
 		reasons = appendNew(reasons, reason)
 		ids = append(ids, e.ID)
-		owner, _ := e.Metadata[s.Owner].(string)
-		if s.Owner == "" || strings.TrimSpace(owner) == "" {
+		owner, _ := e.Metadata[ownerKey].(string)
+		if ownerKey == "" || strings.TrimSpace(owner) == "" {
 			missingOwner = true
 		} else {
 			owners = appendNew(owners, strings.TrimSpace(owner))
 		}
-		control, _ := e.Metadata[s.Control].(string)
-		if s.Control == "" || strings.TrimSpace(control) == "" {
+		control, _ := e.Metadata[controlKey].(string)
+		if controlKey == "" || strings.TrimSpace(control) == "" {
 			missingControl = true
 		} else {
 			controls = appendNew(controls, strings.TrimSpace(control))

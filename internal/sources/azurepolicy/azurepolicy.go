@@ -37,7 +37,7 @@ import (
 // The queries a pass runs. Each projects only what Shape reads: a mid-size
 // estate holds tens of thousands of states, and Resource Graph throttles.
 const (
-	statesQuery = `policyresources
+	StatesQuery = `policyresources
 | where type =~ 'microsoft.policyinsights/policystates'
 | where tobool(properties.isDeleted) != true
 | project id, resource = tolower(tostring(properties.resourceId)),
@@ -57,7 +57,7 @@ const (
 | where type =~ 'microsoft.authorization/policyassignments'
 | project id = tolower(id), name = tostring(properties.displayName),
   definition = tolower(tostring(properties.policyDefinitionId))`
-	exemptionsQuery = `policyresources
+	ExemptionsQuery = `policyresources
 | where type =~ 'microsoft.authorization/policyexemptions'
 | project id, name = tostring(properties.displayName),
   description = tostring(properties.description),
@@ -108,6 +108,10 @@ type Config struct {
 		Control string `yaml:"control"`
 	} `yaml:"exemptions"`
 	Frameworks map[string]string `yaml:"frameworks"`
+	// SkipAssignments name assignments, by name, whose verdicts another
+	// source passes through, such as the one Defender for Cloud makes, so
+	// no property is judged twice.
+	SkipAssignments []string `yaml:"skip_assignments"`
 }
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -125,6 +129,10 @@ func (c Config) Settings(source string) (Settings, error) {
 		Kind: or(c.Kind, "azure_resource"), Fact: or(c.Fact, "azure_policy"),
 		Standard: or(c.Standard, "baseline-policies-bind-by-default-a-deviation-needs-a-writte"), Pillar: or(c.Pillar, "platform/security"),
 		Tiers: c.Tiers, Tuning: c.Tuning, Owner: c.Exemptions.Owner, Control: c.Exemptions.Control, Frameworks: c.Frameworks,
+		Skip: map[string]bool{},
+	}
+	for _, a := range c.SkipAssignments {
+		s.Skip[strings.ToLower(a)] = true
 	}
 	if s.Tuning.Default.Severity == "" {
 		s.Tuning.Default.Severity = estate.Medium
@@ -259,15 +267,17 @@ func Write(w *estate.Writer, s Settings, shaped Shaped) int {
 
 func (s *Source) read(ctx context.Context) (Read, error) {
 	var r Read
-	if err := s.query(ctx, statesQuery, &r.States); err != nil {
+	if err := s.query(ctx, StatesQuery, &r.States); err != nil {
 		return r, fmt.Errorf("policy states: %w", err)
 	}
 	if err := s.query(ctx, assignmentsQuery, &r.Assignments); err != nil {
 		return r, fmt.Errorf("policy assignments: %w", err)
 	}
-	if err := s.query(ctx, exemptionsQuery, &r.Exemptions); err != nil {
+	if err := s.query(ctx, ExemptionsQuery, &r.Exemptions); err != nil {
 		return r, fmt.Errorf("policy exemptions: %w", err)
 	}
+	r.States = skip(r.States, s.settings.Skip, func(st State) string { return st.Assignment })
+	r.Assignments = skip(r.Assignments, s.settings.Skip, func(a Assignment) string { return a.ID })
 	var defs, sets []string
 	for _, a := range r.Assignments {
 		if strings.Contains(a.Definition, "/policysetdefinitions/") {
@@ -292,6 +302,21 @@ func (s *Source) read(ctx context.Context) (Read, error) {
 		return r, fmt.Errorf("definitions: %w", err)
 	}
 	return r, nil
+}
+
+// skip leaves out what an assignment the settings skip decided.
+func skip[T any](list []T, names map[string]bool, assignment func(T) string) []T {
+	if len(names) == 0 {
+		return list
+	}
+	out := list[:0]
+	for _, x := range list {
+		id := assignment(x)
+		if !names[id[strings.LastIndex(id, "/")+1:]] {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // query runs one Resource Graph query into out. Each of the three projects

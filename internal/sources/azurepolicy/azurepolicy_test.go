@@ -3,6 +3,7 @@ package azurepolicy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -322,4 +323,36 @@ func keys[V any](m map[string]V) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestASkippedAssignmentIsLeftOut reads the fixture with the baseline
+// assignment skipped, as an estate does for one another source passes
+// through: what it decided is not judged here.
+func TestASkippedAssignmentIsLeftOut(t *testing.T) {
+	f := load(t)
+	var scopes []any
+	srv := azureServer(t, f, map[string]int{}, &scopes)
+	defer srv.Close()
+	api := azure.NewManagement(srv.URL, func(context.Context) (string, error) { return "tok", nil }, srv.Client())
+	s := settings(t)
+	s.Skip = map[string]bool{"baseline": true}
+	src := New(api, azure.Scope{ManagementGroups: []string{"mg-example"}}, s, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	e := estate.New(time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC))
+	if err := src.Collect(context.Background(), e.Writer("azure_policy")); err != nil {
+		t.Fatal(err)
+	}
+	sub, ok := e.Find("azure_resource", publicDoc)
+	if !ok {
+		t.Fatal("no subject")
+	}
+	v, _ := sub.Value("azure_policy")
+	got := v.(map[string]any)[ownerTag].(map[string]any)
+	if got["state"] != "Compliant" || fmt.Sprint(got["assignments"]) != "[Owner tag, again]" {
+		t.Errorf("the skipped assignment's failure still decides the verdict: %v", got)
+	}
+	for _, r := range src.Packs()[0].Rules {
+		if r.ID == tls {
+			t.Error("a member only the skipped assignment holds is still a rule")
+		}
+	}
 }
