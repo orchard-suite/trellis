@@ -330,6 +330,18 @@ func toMap(v any) (map[string]any, bool) {
 	switch m := v.(type) {
 	case map[string]any:
 		return m, true
+	case map[any]any:
+		// A map literal in an expression, such as an evidence item, comes
+		// out of a list keyed by any.
+		out := make(map[string]any, len(m))
+		for k, v := range m {
+			key, ok := k.(string)
+			if !ok {
+				return nil, false
+			}
+			out[key] = v
+		}
+		return out, true
 	case ref.Val:
 		native, err := m.ConvertToNative(mapType)
 		if err != nil {

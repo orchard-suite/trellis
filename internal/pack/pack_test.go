@@ -307,3 +307,17 @@ func TestRouteTimes(t *testing.T) {
 		t.Fatalf("a by that is no timestamp: %v %v", by, err)
 	}
 }
+
+// TestEvidenceWrittenAsALiteralIsKept judges a rule whose evidence is a
+// list of map literals, as most packs write it: each item is kept.
+func TestEvidenceWrittenAsALiteralIsKept(t *testing.T) {
+	doc := strings.Replace(onePack, "    fix: Have fewer.\n", "    fix: Have fewer.\n    evidence: '[{\"source\": \"counter\", \"query\": \"count \" + subject.key, \"got\": string(thing.count)}]'\n", 1)
+	p, err := Parse([]byte(doc), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := judge(t, p, map[string]any{"thing": map[string]any{"retired": false, "count": 9}}).Evidence
+	if len(got) != 1 || got[0].Source != "counter" || got[0].Query != "count a" || got[0].Got != "9" {
+		t.Errorf("evidence: %+v", got)
+	}
+}
