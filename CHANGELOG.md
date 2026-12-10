@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.13.1](https://github.com/orchard-suite/trellis/compare/v6.13.0...v6.13.1) (2026-12-10)
+
+### Bug Fixes
+
+* **trellis:** judge no resource azure deleted ([f8330fc](https://github.com/orchard-suite/trellis/commit/f8330fc83e55b283ffa04213d3731dccfe94cb05))
+
 ## [6.13.0](https://github.com/orchard-suite/trellis/compare/v6.12.0...v6.13.0) (2026-12-10)
 
 ### Features
