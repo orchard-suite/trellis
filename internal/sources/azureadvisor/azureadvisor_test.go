@@ -275,3 +275,39 @@ tuning: { default: { tier: baseline } }
 		}
 	}
 }
+
+// TestADeletedResourceHasNoFinding reads a recommendation Advisor still
+// holds on a resource Resource Graph no longer lists: it judges nothing,
+// and a type raised only on deleted resources is no rule.
+func TestADeletedResourceHasNoFinding(t *testing.T) {
+	rec := func(id, typ, resource string, gone bool) map[string]any {
+		return map[string]any{"id": id, "name": id, "recommendation": typ, "resource": resource, "category": "HighAvailability", "impact": "High", "problem": "Fix it", "status": "New", "gone": map[bool]int{true: 1, false: 0}[gone]}
+	}
+	f := fixture{Recommendations: []map[string]any{
+		rec(stweb+"/providers/microsoft.advisor/recommendations/r1", zones[len("advisor."):], stweb, false),
+		rec(vm+"/providers/microsoft.advisor/recommendations/r2", zones[len("advisor."):], vm, true),
+		rec(vm+"/providers/microsoft.advisor/recommendations/r3", resize[len("advisor."):], vm, true),
+	}}
+	var queries []string
+	srv := advisorServer(f, &queries)
+	defer srv.Close()
+	api := azure.NewManagement(srv.URL, func(context.Context) (string, error) { return "tok", nil }, srv.Client())
+	s, cats := settings(t, `{}`)
+	src := New(api, azure.Scope{}, s, cats, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	e := estate.New(time.Now())
+	if err := src.Collect(context.Background(), e.Writer("azure_advisor")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(queries[0], "join kind=leftouter (resources") || !strings.Contains(queries[0], "union (resourcecontainers") || !strings.Contains(queries[0], "gone = isempty(") {
+		t.Errorf("the query does not ask whether each resource still exists: %s", queries[0])
+	}
+	p := src.Packs()[0]
+	if len(p.Rules) != 1 || p.Rules[0].ID != zones {
+		t.Errorf("a type raised only on a deleted resource is a rule: %v", p.Rules)
+	}
+	set, _ := (&pack.Set{}).With([]pack.Brought{{Source: "azure_advisor", Pack: p}})
+	ev := judge.Evaluate(e, set, judge.Options{Stage: pack.Board, Params: judge.Merge(set)})
+	if len(ev.Findings) != 1 || ev.Findings[0].Subject != stweb {
+		t.Errorf("only the resource that exists has a finding: %+v", ev.Findings)
+	}
+}

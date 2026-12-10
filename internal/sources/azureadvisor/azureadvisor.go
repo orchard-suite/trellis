@@ -27,7 +27,9 @@ import (
 	"github.com/orchard-suite/trellis/internal/sources/passthrough"
 )
 
-// The queries a pass runs. Each projects only what Shape reads.
+// The queries a pass runs. Each projects only what Shape reads; a
+// recommendation says whether its resource is gone, since Advisor keeps
+// recommendations on a resource after it is deleted.
 const (
 	recommendationsQuery = `advisorresources
 | where type =~ 'microsoft.advisor/recommendations'
@@ -167,7 +169,7 @@ func (s *Source) Collect(ctx context.Context, w *estate.Writer) error {
 	for i, c := range s.categories {
 		quoted[i] = "'" + c + "'"
 	}
-	if err := s.query(ctx, fmt.Sprintf(recommendationsQuery, strings.Join(quoted, ", ")), &r.Recommendations); err != nil {
+	if err := s.query(ctx, fmt.Sprintf(recommendationsQuery, strings.Join(quoted, ", "))+azure.Gone("resource", "gone"), &r.Recommendations); err != nil {
 		return fmt.Errorf("advisor recommendations: %w", err)
 	}
 	if err := s.query(ctx, suppressionsQuery, &r.Suppressions); err != nil {
@@ -191,7 +193,7 @@ func (s *Source) Collect(ctx context.Context, w *estate.Writer) error {
 	if shaped.Pack != nil {
 		rules = len(shaped.Pack.Rules)
 	}
-	s.log.InfoContext(ctx, "azure advisor read", "recommendations", len(r.Recommendations), "suppressions", len(r.Suppressions), "rules", rules, "resources", n, "waivers", len(shaped.Waivers))
+	s.log.InfoContext(ctx, "azure advisor read", "recommendations", len(r.Recommendations), "on_deleted_resources", shaped.Gone, "suppressions", len(r.Suppressions), "rules", rules, "resources", n, "waivers", len(shaped.Waivers))
 	return nil
 }
 

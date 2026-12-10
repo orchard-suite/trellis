@@ -519,6 +519,10 @@ engine that holds nothing brings no pack.
   `Dismissed` fail, with a waiver. Several recommendations of one type on
   one resource give the worst, and one Advisor still raises outweighs a
   postponed one.
+- **Deleted resources.** Advisor keeps a recommendation for a while after
+  its resource is deleted. One whose resource is in neither `resources`
+  nor `resourcecontainers` judges nothing, and the source logs how many
+  it left out.
 - **Waivers.** A postponement ends when Advisor's suppression does; a
   dismissal never ends. Advisor records no owner and no reason a person
   gives, so an Advisor waiver never counts on its own: the board shows it
@@ -550,7 +554,10 @@ engine that holds nothing brings no pack.
   control `waf:Security`; its category, for tuning, Defender's first.
 - **Verdicts.** `Healthy` passes, `Unhealthy` fails, and `NotApplicable`
   leaves the resource outside the rule, unless its cause is `Exempt`: then
-  it fails, with a waiver. Any other status has no data.
+  it fails, with a waiver. Any other status has no data. An assessment of
+  an Azure resource that is in neither `resources` nor
+  `resourcecontainers` was deleted and judges nothing; a resource outside
+  Azure is never listed there and still counts.
 - **Waivers.** Defender exempts through Azure Policy, so the source finds
   the exemption as `azure_policy` does: the exempt policy state of the
   assessment's policy on the resource names the assignment and member, and

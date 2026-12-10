@@ -235,3 +235,35 @@ exemptions: { owner: owner }
 		}
 	}
 }
+
+// TestADeletedAzureResourceHasNoVerdict shapes assessments whose resource
+// Resource Graph does not list: an Azure one was deleted and judges
+// nothing, and one outside Azure was never listed and still counts.
+func TestADeletedAzureResourceHasNoVerdict(t *testing.T) {
+	const aws = sub + "/resourcegroups/rg-aws/providers/microsoft.security/securityconnectors/aws-example/securityentitydata/aws-ec2-example"
+	a := func(id, name, resource, source string, gone bool) Assessment {
+		return Assessment{ID: id, Name: name, Resource: resource, Code: Unhealthy, Title: "Fix it", Severity: "High", Source: source, Gone: azure.Bool(gone)}
+	}
+	s := settings(t, `{}`)
+	out, err := Shape(Read{Assessments: []Assessment{
+		a(stweb+"/a1", "11111111-aaaa-0000-0000-000000000001", stweb, "Azure", false),
+		a(vm+"/a2", "11111111-aaaa-0000-0000-000000000001", vm, "Azure", true),
+		a(vm+"/a3", "11111111-aaaa-0000-0000-000000000002", vm, "Azure", true),
+		a(aws+"/a4", "11111111-aaaa-0000-0000-000000000003", aws, "Aws", true),
+	}}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := out.Verdicts[vm]; ok || out.Gone != 2 {
+		t.Errorf("a deleted resource has verdicts: %v, %d gone", out.Verdicts[vm], out.Gone)
+	}
+	if out.Verdicts[stweb][network].State != "fail" || out.Verdicts[aws][patched].State != "fail" {
+		t.Errorf("a resource that exists, in Azure or outside it, lost its verdict: %v", out.Verdicts)
+	}
+	if len(out.Pack.Rules) != 2 {
+		t.Errorf("an assessment only of a deleted resource is a rule: %v", out.Pack.Rules)
+	}
+	if !strings.Contains(assessmentsQuery, "join kind=leftouter (resources") || !strings.Contains(assessmentsQuery, "gone = isempty(") {
+		t.Errorf("the query does not ask whether each resource still exists: %s", assessmentsQuery)
+	}
+}

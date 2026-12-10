@@ -171,3 +171,16 @@ func TestQuotaResetIsBounded(t *testing.T) {
 		t.Errorf("no header waited %s, not the fallback", got)
 	}
 }
+
+func TestBoolReadsAzuresNumbers(t *testing.T) {
+	var row struct{ A, B, C, D Bool }
+	if err := json.Unmarshal([]byte(`{"A":1,"B":0,"C":true,"D":null}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	if !row.A || row.B || !row.C || row.D {
+		t.Errorf("read %+v", row)
+	}
+	if err := json.Unmarshal([]byte(`{"A":"yes"}`), &row); err == nil {
+		t.Error("a string read as a bool")
+	}
+}

@@ -32,17 +32,20 @@ import (
 
 // assessmentsQuery reads every assessment, projecting only what Shape
 // reads. A resource outside Azure, read through a connector, names itself
-// under another key of resourceDetails.
-const assessmentsQuery = `securityresources
+// under another key of resourceDetails, and its source says where it is.
+// Each says whether Resource Graph still lists its resource, since an
+// assessment can outlive the resource it judges.
+var assessmentsQuery = `securityresources
 | where type =~ 'microsoft.security/assessments'
 | project id = tolower(id), name = tolower(name),
   resource = tolower(coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.ResourceId), tostring(properties.resourceDetails.id))),
+  source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source)),
   code = tostring(properties.status.code), cause = tostring(properties.status.cause),
   description = tostring(properties.status.description),
   title = tostring(properties.displayName), severity = tostring(properties.metadata.severity),
   remediation = tostring(properties.metadata.remediationDescription),
   categories = properties.metadata.categories,
-  policy = tolower(tostring(properties.metadata.policyDefinitionId))`
+  policy = tolower(tostring(properties.metadata.policyDefinitionId))` + azure.Gone("resource", "gone")
 
 // exemptStatesQuery reads the policy states Azure Policy exempts, which
 // name the assignment and member behind an exempt assessment.
@@ -163,7 +166,7 @@ func (s *Source) Collect(ctx context.Context, w *estate.Writer) error {
 		s.packs = []*pack.Pack{shaped.Pack}
 	}
 	s.mu.Unlock()
-	s.log.InfoContext(ctx, "defender for cloud read", "assessments", len(r.Assessments), "exempt_states", len(r.States), "exemptions", len(r.Exemptions), "resources", n, "waivers", len(shaped.Waivers))
+	s.log.InfoContext(ctx, "defender for cloud read", "assessments", len(r.Assessments), "on_deleted_resources", shaped.Gone, "exempt_states", len(r.States), "exemptions", len(r.Exemptions), "resources", n, "waivers", len(shaped.Waivers))
 	return nil
 }
 

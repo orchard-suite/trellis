@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/orchard-suite/trellis/internal/azure"
 	"github.com/orchard-suite/trellis/internal/estate"
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/sources/passthrough"
@@ -29,6 +30,9 @@ type Recommendation struct {
 	// Completion says who completed it: SystemVerified or MarkedByUser.
 	Completion string `json:"completion"`
 	Updated    string `json:"updated"`
+	// Gone says Resource Graph no longer lists the resource: it was
+	// deleted, and Advisor has not yet dropped the recommendation.
+	Gone azure.Bool `json:"gone"`
 }
 
 // Suppression is a postponement or dismissal of one recommendation, made
@@ -64,14 +68,25 @@ type Shaped struct {
 	Verdicts passthrough.Verdicts
 	Waivers  []estate.Waiver
 	Skipped  []string
+	// Gone counts the recommendations left out because their resource
+	// was deleted.
+	Gone int
 }
 
 // Shape makes a reading into a pack, verdicts, and waivers. Every
-// recommendation type Advisor raised is a rule; a resource it raised one
-// on is failing until Advisor verifies it done.
+// recommendation type Advisor raised on a resource that exists is a rule;
+// a resource it raised one on is failing until Advisor verifies it done.
+// A recommendation on a deleted resource judges nothing.
 func Shape(r Read, s passthrough.Settings) (Shaped, error) {
 	out := Shaped{Verdicts: passthrough.Verdicts{}}
-	recs := append([]Recommendation(nil), r.Recommendations...)
+	var recs []Recommendation
+	for _, rec := range r.Recommendations {
+		if rec.Gone {
+			out.Gone++
+			continue
+		}
+		recs = append(recs, rec)
+	}
 	sort.Slice(recs, func(i, j int) bool { return recs[i].ID < recs[j].ID })
 	rules := map[string]passthrough.Rule{}
 	for _, rec := range recs {

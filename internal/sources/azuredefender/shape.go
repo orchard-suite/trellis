@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/orchard-suite/trellis/internal/azure"
 	"github.com/orchard-suite/trellis/internal/estate"
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/sources/azurepolicy"
@@ -28,7 +29,16 @@ type Assessment struct {
 	Categories  []string `json:"categories"`
 	// Policy is the policy definition Defender judges it by, when it is one.
 	Policy string `json:"policy"`
+	// Source is where the resource is: Azure, or outside it through a
+	// connector or an agent.
+	Source string `json:"source"`
+	// Gone says Resource Graph does not list the resource. Only an Azure
+	// resource is listed there, so only an Azure one is deleted when gone.
+	Gone azure.Bool `json:"gone"`
 }
+
+// Deleted says the resource is an Azure resource Azure no longer has.
+func (a Assessment) Deleted() bool { return bool(a.Gone) && strings.EqualFold(a.Source, "Azure") }
 
 // Defender's verdicts, as Resource Graph writes them.
 const (
@@ -59,13 +69,24 @@ type Shaped struct {
 	Verdicts passthrough.Verdicts
 	Waivers  []estate.Waiver
 	Skipped  []string
+	// Gone counts the assessments left out because their resource was
+	// deleted.
+	Gone int
 }
 
 // Shape makes a reading into a pack, verdicts, and waivers. Every
-// assessment Defender holds is a rule.
+// assessment Defender holds on a resource that exists is a rule. An
+// assessment of a deleted resource judges nothing.
 func Shape(r Read, s Settings) (Shaped, error) {
 	out := Shaped{Verdicts: passthrough.Verdicts{}}
-	as := append([]Assessment(nil), r.Assessments...)
+	var as []Assessment
+	for _, a := range r.Assessments {
+		if a.Deleted() {
+			out.Gone++
+			continue
+		}
+		as = append(as, a)
+	}
 	sort.Slice(as, func(i, j int) bool { return as[i].ID < as[j].ID })
 	rules := map[string]passthrough.Rule{}
 	for _, a := range as {

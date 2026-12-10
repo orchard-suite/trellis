@@ -247,3 +247,30 @@ func quotaReset(h http.Header, fallback time.Duration) time.Duration {
 	}
 	return min(wait, time.Minute)
 }
+
+// Gone is a query's tail that adds the bool column as to each row: true
+// when the resource whose lower-case id is in column is listed in neither
+// resources nor resourcecontainers, so Azure no longer has it. Another
+// engine's rows, such as Advisor's recommendations, can outlive the
+// resource they judge.
+func Gone(column, as string) string {
+	return "\n| join kind=leftouter (resources | project trellisListed = tolower(id) | union (resourcecontainers | project trellisListed = tolower(id)) | distinct trellisListed) on $left." + column + " == $right.trellisListed" +
+		"\n| extend " + as + " = isempty(trellisListed)\n| project-away trellisListed"
+}
+
+// Bool is a bool column of a Resource Graph row, which Azure writes as 1
+// or 0; true and false read too.
+type Bool bool
+
+// UnmarshalJSON reads 1, 0, true, false, or null.
+func (b *Bool) UnmarshalJSON(data []byte) error {
+	switch strings.TrimSpace(string(data)) {
+	case "1", "true":
+		*b = true
+	case "0", "false", "null":
+		*b = false
+	default:
+		return fmt.Errorf("resource graph: %s is not a bool", data)
+	}
+	return nil
+}
