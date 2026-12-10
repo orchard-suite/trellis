@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.13.0](https://github.com/orchard-suite/trellis/compare/v6.12.0...v6.13.0) (2026-12-10)
+
+### Features
+
+* **trellis:** leave out a skipped assignment ([6bd5081](https://github.com/orchard-suite/trellis/commit/6bd5081e73fda36643ed1eb8952e14e6c40ddcf6))
+* **trellis:** pass azure's free assessors through ([6f0ca07](https://github.com/orchard-suite/trellis/commit/6f0ca07f4b98061031a76e46c314f210a1d5d168))
+
+### Bug Fixes
+
+* **trellis:** keep a rule's literal evidence ([a994533](https://github.com/orchard-suite/trellis/commit/a994533d73bdd21e61a120f4a375f4b3f84db5f8))
+
 ## [6.12.0](https://github.com/orchard-suite/trellis/compare/v6.11.1...v6.12.0) (2026-12-02)
 
 ### Features
