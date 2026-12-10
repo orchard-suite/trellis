@@ -4,7 +4,10 @@ package all
 
 import (
 	_ "github.com/orchard-suite/trellis/internal/sources/alertrules"
+	_ "github.com/orchard-suite/trellis/internal/sources/aprl"
 	_ "github.com/orchard-suite/trellis/internal/sources/azureaccess"
+	_ "github.com/orchard-suite/trellis/internal/sources/azureadvisor"
+	_ "github.com/orchard-suite/trellis/internal/sources/azuredefender"
 	_ "github.com/orchard-suite/trellis/internal/sources/azuregraph"
 	_ "github.com/orchard-suite/trellis/internal/sources/azurepolicy"
 	_ "github.com/orchard-suite/trellis/internal/sources/cloudflareaccess"

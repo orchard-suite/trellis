@@ -1,0 +1,29 @@
+{
+  "about": "A fictional estate as Resource Graph answers for the resiliency library's queries, and a small library over it. One subscription holds two storage accounts and a key vault; no cluster.",
+  "library": {
+    "upstream": "https://github.com/Azure/Azure-Proactive-Resiliency-Library-v2",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "license": "MIT",
+    "recommendations": [
+      { "guid": "bbbbbbbb-0000-0000-0000-000000000001", "title": "Ensure that storage accounts are zone or region redundant", "about": "Redundancy keeps data through a zone's failure.", "benefits": "Durability", "control": "HighAvailability", "impact": "High", "type": "microsoft.storage/storageaccounts", "link": "https://learn.example.test/storage-redundancy", "query": "// returns storage on locally redundant storage\nResources\n| where type =~ 'Microsoft.Storage/storageAccounts'\n| where sku.name in~ ('Standard_LRS')\n| project recommendationId = 'bbbbbbbb-0000-0000-0000-000000000001', name, id, tags, param1 = strcat('sku: ', sku.name)" },
+      { "guid": "bbbbbbbb-0000-0000-0000-000000000002", "title": "Enable purge protection", "about": "", "benefits": "", "control": "DisasterRecovery", "impact": "Medium", "type": "microsoft.keyvault/vaults", "link": "", "query": "Resources | where type =~ 'microsoft.keyvault/vaults' | project recommendationId = 'bbbbbbbb-0000-0000-0000-000000000002', name, id, tags" },
+      { "guid": "bbbbbbbb-0000-0000-0000-000000000003", "title": "Use availability zones for node pools", "about": "Spread nodes over zones.", "benefits": "", "control": "HighAvailability", "impact": "High", "type": "microsoft.containerservice/managedclusters", "link": "", "query": "Resources | where type =~ 'microsoft.containerservice/managedclusters' | project recommendationId = 'bbbbbbbb-0000-0000-0000-000000000003', name, id, tags" },
+      { "guid": "bbbbbbbb-0000-0000-0000-000000000004", "title": "Create a service health alert", "about": "Hear of Azure's incidents.", "benefits": "", "control": "MonitoringAndAlerting", "impact": "Low", "type": "microsoft.subscription/subscriptions", "link": "", "query": "resourcecontainers | where type == 'microsoft.resources/subscriptions' | project recommendationId = 'bbbbbbbb-0000-0000-0000-000000000004', name, id = subscriptionId, tags" }
+    ]
+  },
+  "inventory": [
+    { "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-web/providers/microsoft.storage/storageaccounts/stweb", "type": "microsoft.storage/storageaccounts" },
+    { "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-logs/providers/microsoft.storage/storageaccounts/stlogs", "type": "microsoft.storage/storageaccounts" },
+    { "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-app", "type": "microsoft.keyvault/vaults" },
+    { "id": "/subscriptions/00000000-0000-0000-0000-000000000001", "type": "microsoft.resources/subscriptions" }
+  ],
+  "found": {
+    "bbbbbbbb-0000-0000-0000-000000000001": [
+      { "trellisResource": "/subscriptions/00000000-0000-0000-0000-000000000001/resourcegroups/rg-web/providers/microsoft.storage/storageaccounts/stweb", "trellisParams": ["sku: Standard_LRS; ; ; ; "] }
+    ],
+    "bbbbbbbb-0000-0000-0000-000000000004": [
+      { "trellisResource": "00000000-0000-0000-0000-000000000001", "trellisParams": ["; ; ; ; "] }
+    ]
+  },
+  "failing": ["bbbbbbbb-0000-0000-0000-000000000002"]
+}

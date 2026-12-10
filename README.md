@@ -72,7 +72,8 @@ sources ──> estate ──> judge(packs) ──> evaluation ──> sinks, bo
   adds its own in `packs.dir`, and one with a built-in pack's id replaces
   it. The folder's `tuning.yaml` sets the estate's params and scopes. A
   source that reads another policy engine may bring a pack of that
-  engine's rules each pass (`azure_policy` does): the board judges with it
+  engine's rules each pass (`azure_policy`, `azure_advisor`,
+  `azure_defender`, and `azure_aprl` do): the board judges with it
   beside the estate's, and its rules pass the engine's verdict through.
 - **The judge** answers each rule for each subject: pass, fail, n/a, or no
   data. No data never counts as pass. A subject is red when a critical rule
@@ -305,6 +306,9 @@ page of the host through the edge.
 | `keyvault` | An Azure Key Vault, as the pod's workload identity, which needs Key Vault Reader: names and dates, never a value | secrets with `secret`: when each last changed, its content type, and that type's kind (`type`, the words before a colon) |
 | `azure_graph` | Azure Resource Graph queries, as the pod's workload identity, over `subscriptions` or `management_groups` | each query's rows as subjects of its kind, with the row as a fact (`azure` unless named) |
 | `azure_policy` | Azure Policy, as the pod's workload identity: its compliance states, assignments, and exemptions from Resource Graph over `management_groups`, and its definitions and initiatives by id | a pack of Azure's rules, each resource's verdicts (`azure_policy`) on the subject of its `kind` (`azure_resource`), and Azure's exemptions as waivers. Below |
+| `azure_advisor` | Azure Advisor's recommendations and postponements, from Resource Graph over `subscriptions` or `management_groups`, as the pod's workload identity | a pack of Advisor's recommendation types, each resource's verdicts (`azure_advisor`) on the subject of its `kind`, and postponements and dismissals as waivers. Below |
+| `azure_defender` | Defender for Cloud's assessments, and Azure Policy's exempt states and exemptions behind an exempt one, from Resource Graph, as the pod's workload identity | a pack of Defender's assessments, each resource's verdicts (`azure_defender`), and the exemptions as waivers. Below |
+| `azure_aprl` | The Azure Proactive Resiliency Library v2 at one commit, carried in the binary, and its queries run in Resource Graph as the pod's workload identity | a pack of the library's recommendations over the types the estate has, and each resource's verdicts (`azure_aprl`). Below |
 | `command` | A program the estate runs, printing `{"kind", "key", "title", "fact", "value"}` per line | whatever it prints |
 | `waivers` | A waiver file kept in git | waivers, beside any the catalog holds |
 
@@ -446,6 +450,164 @@ Azure allows an exemption with no end and no owner; trellis does not count
 it. The board shows it with why, and the finding stays open until the
 exemption gains both. The reader needs Reader at each management group
 named.
+
+An engine another source passes through may also hold Azure Policy
+assignments: Defender for Cloud judges through its own initiative,
+assigned on each subscription. `skip_assignments` names the assignments,
+by name, whose verdicts `azure_policy` leaves out, so one engine judges
+each property:
+
+```yaml
+  skip_assignments: [SecurityCenterBuiltIn]   # Defender's, which azure_defender reads
+```
+
+### Azure's other free assessors
+
+Azure judges resources in three more places that cost nothing to read,
+and trellis passes each through the way it passes Azure Policy: one
+source each, a pack of the engine's rules brought each pass, a fact per
+resource with the engine's verdicts, and the engine's own exceptions as
+waivers. A rule's check reads the engine's verdict and nothing else; the
+engine is the judge. Every one reads Resource Graph only, as the pod's
+workload identity, so Reader at the management group (or on the
+subscriptions) named is all it needs. Each verdict lands on the subject
+keyed by the resource's lower-case id, the same key `azure_graph` and a
+catalog mapping use, so a finding links to the resource's entity like any
+other; a recommendation on a whole subscription lands on
+`/subscriptions/<id>`. List them after the catalog source: a resource the
+catalog brought that the engine does not judge is outside its rules.
+
+The three share their settings with each other:
+
+| Setting | What it does |
+|---|---|
+| `management_groups`, `subscriptions` | What Resource Graph reads; everything the identity may read when neither is named |
+| `kind`, `fact` | The kind a resource is (`azure_resource`) and the fact its verdicts are written as (the source's type) |
+| `pack`, `title`, `family` | The brought pack's id, title, and family |
+| `standard`, `pillar`, `pillars` | The standard rule every rule enforces, the pillar a rule serves, and a pillar by the engine's category |
+| `tiers`, `tuning` | The pack's tiers, and each rule's severity and tier: it starts at the engine's own grade (High, Medium, Low) as its severity, or `tuning.default`'s when the engine gives none, with the default's tier; then `levels` (by the engine's grade), `categories` (by its category), and `rules` (by the engine's own id for the rule) lay over it |
+
+A rule passes when the engine passes the resource, fails when the engine
+flags it, and has no data when the engine says it could not judge. An
+engine that holds nothing brings no pack.
+
+**Azure Advisor** (`azure_advisor`) reads `advisorresources`:
+
+```yaml
+- type: azure_advisor
+  max_age: 48h                     # Advisor checks again about once a day
+  management_groups: [<root management group id>]
+  tiers: [baseline, hardened]
+  tuning:
+    default: { tier: baseline }
+    categories:
+      Cost: { severity: low }
+    rules:                         # by recommendation type id
+      <recommendation type id>: { severity: high, tier: hardened }
+  categories: [Cost, HighAvailability, OperationalExcellence, Performance]   # the default
+```
+
+- **Rules.** One per recommendation type: `advisor.<type id>`. The title
+  is Advisor's problem, the fix its solution. The category picks the
+  pillar (`Cost` is `platform/cost`, `Security` `platform/security`, the
+  others `platform/operations`) and is carried as the rule's control, the
+  category's Well-Architected pillar (`waf:Reliability` for
+  `HighAvailability`). The impact is the severity.
+- **Verdicts.** Advisor's `recommendationStatus`: `New` and `InProgress`
+  fail; `Completed` passes when Advisor verified it (`SystemVerified`) and
+  has no data when only a person marked it done; `Postponed` and
+  `Dismissed` fail, with a waiver. Several recommendations of one type on
+  one resource give the worst, and one Advisor still raises outweighs a
+  postponed one.
+- **Waivers.** A postponement ends when Advisor's suppression does; a
+  dismissal never ends. Advisor records no owner and no reason a person
+  gives, so an Advisor waiver never counts on its own: the board shows it
+  with why, and the estate grants the exception in its own store (with a
+  standard, the hub's exceptions).
+- **Security** is left out by default: Advisor's security recommendations
+  are Defender for Cloud's, and Advisor does not keep their state. Read
+  them through `azure_defender`.
+
+**Defender for Cloud** (`azure_defender`) reads `securityresources`:
+
+```yaml
+- type: azure_defender
+  max_age: 48h
+  management_groups: [<root management group id>]
+  tiers: [baseline, hardened]
+  tuning:
+    default: { tier: baseline }
+    levels:
+      Low: { tier: hardened }
+  exemptions:                      # the exemption metadata keys the estate writes
+    owner: owner
+    control: control
+```
+
+- **Rules.** One per assessment: `defender.<assessment key>`, titled by
+  its display name, with Defender's remediation as the fix. Its severity
+  is Defender's `metadata.severity`; its pillar `platform/security`; its
+  control `waf:Security`; its category, for tuning, Defender's first.
+- **Verdicts.** `Healthy` passes, `Unhealthy` fails, and `NotApplicable`
+  leaves the resource outside the rule, unless its cause is `Exempt`: then
+  it fails, with a waiver. Any other status has no data.
+- **Waivers.** Defender exempts through Azure Policy, so the source finds
+  the exemption as `azure_policy` does: the exempt policy state of the
+  assessment's policy on the resource names the assignment and member, and
+  the exemption made on it above the resource covers it. It is weighed
+  the same way: `Waiver` is accepted until `expiresOn`, `Mitigated` is
+  mitigated until then, and the owner and control are under the
+  `exemptions` metadata keys. An exempt assessment with no exemption
+  trellis can find stays open and says so. Defender's governance
+  assignments are owners and due dates for a fix, not exceptions, and make
+  no waiver.
+- **What Resource Graph sees.** Every assessment of every subscription
+  Defender for Cloud covers, the free foundational posture included, and
+  of the AWS and GCP accounts its connectors read, keyed by the resource
+  id Defender gives them. It does not hold a sub-assessment (one finding
+  inside an assessment, such as a single vulnerability), Defender's
+  regulatory compliance controls, or its alerts; those are not
+  recommendations. A subscription where Defender is not registered has no
+  assessments.
+
+With `azure_policy` also running, name Defender's assignment in its
+`skip_assignments`, so Defender's initiative is judged here only.
+
+**The Azure Proactive Resiliency Library** (`azure_aprl`) runs the
+library's own Resource Graph queries:
+
+```yaml
+- type: azure_aprl
+  max_age: 48h
+  management_groups: [<root management group id>]
+  tiers: [baseline, hardened]
+  tuning:
+    default: { tier: baseline }
+    levels:
+      Low: { tier: hardened }
+```
+
+- **The library.** trellis carries the library at one commit in
+  [`library.json`](internal/sources/aprl/library.json): each active
+  recommendation on an Azure resource type with a query Resource Graph can
+  run. The library publishes no tags, so a commit is its version, and an
+  upgrade is `make aprl APRL_COMMIT=<commit>` and a release. `make aprl`
+  fetches exactly that commit, and git checks every object by its hash.
+  The board never reads the library's moving branch. A recommendation
+  Advisor judges (one that names a `recommendationTypeId`) is left to
+  `azure_advisor`.
+- **Rules.** One per recommendation over a type the estate has, listed
+  from Resource Graph's `resources` and `resourcecontainers`:
+  `aprl.<guid>`, titled by its description, with its long description and
+  link as the fix. Its impact is the severity; its pillar
+  `platform/operations` (`platform/security` for a `Security` one); its
+  controls `waf:Reliability` and `aprl:<category>`.
+- **Verdicts.** A resource the query returns fails, with what the query
+  says of it; every other resource of its type passes. A query Resource
+  Graph refuses leaves its rule without data on every resource of its
+  type, and is logged; when every query fails, the read fails and the
+  board carries the last. The library has no exceptions of its own, so
+  its waivers are the estate's.
 
 ### Reading a catalog
 

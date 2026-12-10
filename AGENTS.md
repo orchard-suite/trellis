@@ -45,7 +45,11 @@ never restate it.
   catalog adapter: subjects, waivers, and the findings sink), `kubernetes`, `signing`, `github`, `definitions`,
   `telemetry` (declarations, the probes, and the store clients), `keyvault`,
   `azure_graph`, `azure_policy` (Azure Policy's rules, verdicts, and
-  exemptions, passed through), `azure_access` and `cloudflare_access`
+  exemptions, passed through), `azure_advisor`, `azure_defender`, and
+  `aprl` (Azure Advisor, Defender for Cloud, and the Azure Proactive
+  Resiliency Library, passed through the same way on `passthrough`, which
+  makes an engine's verdicts a brought pack; `aprl` carries the library
+  at one commit, made by `make aprl`), `azure_access` and `cloudflare_access`
   (who may change what, as `principal` subjects, beside the
   `kubernetes` source's `access` read),
   `command`, `waivers` (a waiver file in git), `vantage` (a Vantage hub's

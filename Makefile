@@ -5,7 +5,7 @@ IMAGE := ghcr.io/orchard-suite/trellis
 CONFIG ?= trellis.config.yaml
 BRANCH ?=
 
-.PHONY: check test build install docker run once land
+.PHONY: check test build install docker run once land aprl
 
 # Everything that must pass before a commit: format, vet, every test, and
 # trellis's own checkout judged by the packs it ships. It runs here before
@@ -39,6 +39,20 @@ run: build
 # One pass of the board, printed, no server.
 once: build
 	TUF_ROOT=$${TUF_ROOT:-/tmp/trellis-tuf} ./dist/trellis once -config $(CONFIG)
+
+# The Azure Proactive Resiliency Library the azure_aprl source carries,
+# made again from the commit library.json names, or from APRL_COMMIT to
+# move to another. The library publishes no tags, so a commit is its
+# version: git fetches exactly that commit into out/aprl and checks every
+# object's hash.
+APRL_REPO := https://github.com/Azure/Azure-Proactive-Resiliency-Library-v2.git
+APRL_COMMIT ?= $(shell sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p' internal/sources/aprl/library.json)
+aprl:
+	mkdir -p out/aprl
+	git -C out/aprl init -q
+	git -C out/aprl fetch -q --depth 1 $(APRL_REPO) $(APRL_COMMIT)
+	git -C out/aprl checkout -q --force FETCH_HEAD
+	go run ./internal/sources/aprl/generate -checkout out/aprl -commit $(APRL_COMMIT) -out internal/sources/aprl/library.json
 
 # Lands main: release-damnit land runs the config's check (make check) on
 # exactly what lands and signs its proof, which the release verifies. From a
