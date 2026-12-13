@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.14.0](https://github.com/orchard-suite/trellis/compare/v6.13.1...v6.14.0) (2026-12-13)
+
+### Features
+
+* **trellis:** move the released branch per release ([f107c17](https://github.com/orchard-suite/trellis/commit/f107c174c28100b2e20ca194dedd506ef09c902d))
+
 ## [6.13.1](https://github.com/orchard-suite/trellis/compare/v6.13.0...v6.13.1) (2026-12-10)
 
 ### Bug Fixes
