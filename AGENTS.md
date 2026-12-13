@@ -223,6 +223,10 @@ then versions every `feat` and `fix`, tags it, and builds, signs, and attests
 up the new tag its own way. Never edit `VERSION`, the manifest, or
 `CHANGELOG.md` by hand.
 
+Last, the release moves the branch `released` to its commit, fast-forward
+only, once everything it publishes is signed (`released.yml`). An estate
+deploys the version `VERSION` names at that branch.
+
 ## Checks
 
 ```bash
