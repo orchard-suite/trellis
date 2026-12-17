@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.15.0](https://github.com/orchard-suite/trellis/compare/v6.14.0...v6.15.0) (2026-12-17)
+
+### Features
+
+* **trellis:** say each route reason in plain words ([64bb566](https://github.com/orchard-suite/trellis/commit/64bb566f968dc51d409c4795277c57932b7a12ba))
+
 ## [6.14.0](https://github.com/orchard-suite/trellis/compare/v6.13.1...v6.14.0) (2026-12-13)
 
 ### Features
