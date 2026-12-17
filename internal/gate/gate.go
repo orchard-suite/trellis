@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/orchard-suite/platformkit/v3/change"
 
@@ -230,17 +231,22 @@ func (j *Judge) route(in *input, rules []*pack.Rule) (change.Route, []change.Rou
 	for i := range st.Effects {
 		if in.proof[i].Level == change.ProofUnknown {
 			a.people(nil, nil, nil)
-			a.because(change.RouteReason{Effect: at(i), Fence: change.FenceUnknown, Proof: change.ProofUnknown})
+			a.because(change.RouteReason{Effect: at(i), Fence: change.FenceUnknown, Proof: change.ProofUnknown, Says: saysUnproven})
 		}
 	}
 	for i := range st.Unknown {
 		a.people(nil, nil, nil)
-		a.because(change.RouteReason{Part: at(i), Fence: change.FenceUnknown})
+		a.because(change.RouteReason{Part: at(i), Fence: change.FenceUnknown, Says: saysUnnamed})
 	}
+	var passed []change.RouteReason
 	for _, r := range rules {
 		params := j.params[r.Pack]
+		met := false
 		for i, p := range in.subjects(r.Kind) {
 			res := r.Judge(p, params)
+			if res.Status == pack.Pass {
+				met = true
+			}
 			if res.Status != pack.Fail && res.Status != pack.NoData {
 				continue
 			}
@@ -249,7 +255,7 @@ func (j *Judge) route(in *input, rules []*pack.Rule) (change.Route, []change.Rou
 				j.s.Log.Warn("a gate rule's route time could not be read; the change goes to people without it", "rule", r.ID, "error", err)
 			}
 			a.people(r.Route, by, start)
-			reason := change.RouteReason{Rule: r.ID}
+			reason := change.RouteReason{Rule: r.ID, Says: says(r.ID, res.Detail, r.Title)}
 			switch r.Kind {
 			case pack.GateEffect:
 				reason.Effect, reason.Proof = at(i), in.proof[i].Level
@@ -258,10 +264,20 @@ func (j *Judge) route(in *input, rules []*pack.Rule) (change.Route, []change.Rou
 			}
 			a.because(reason)
 		}
+		if met {
+			passed = append(passed, change.RouteReason{Rule: r.ID, Says: says(r.ID, r.Aim, r.Title)})
+		}
 	}
 	if !a.asked && st.Applier == change.ApplierAsker {
 		a.people(nil, nil, nil)
-		a.because(change.RouteReason{Fence: change.FenceAsker})
+		a.because(change.RouteReason{Fence: change.FenceAsker, Says: saysAsker})
+	}
+	if !a.asked {
+		// A route of no one names the rules that judged the change and let
+		// it pass, so the pass is written down with why.
+		for _, r := range passed {
+			a.because(r)
+		}
 	}
 	route := a.route(j.s.Approvers)
 	if a.dropped > 0 {
@@ -337,6 +353,35 @@ func (a *ask) route(approvers []change.Grant) change.Route {
 		grants = approvers
 	}
 	return change.Route{To: change.RoutePeople, Grants: grants, Quorum: max(1, a.quorum), By: a.by, Start: a.start}
+}
+
+// What a fence says, in the words a reason carries.
+const (
+	saysUnproven = "Nothing proves what this effect does to its thing, so people look"
+	saysUnnamed  = "The writer could not name what this part does, so people look"
+	saysAsker    = "The one who asked applies it on their own machine, so someone else looks"
+)
+
+// says is a rule's words for a reason: the first of what it offers that the
+// kit takes as plain words, trimmed to one line; none when nothing does.
+func says(rule string, offers ...string) string {
+	for _, o := range offers {
+		o = strings.Join(strings.Fields(o), " ")
+		if len(o) > change.MaxShort {
+			cut := change.MaxShort - len("…")
+			for cut > 0 && !utf8.RuneStart(o[cut]) {
+				cut--
+			}
+			o = o[:cut] + "…"
+		}
+		if o == "" {
+			continue
+		}
+		if change.ValidateRoute("says", change.Route{To: change.RouteNoOne}, []change.RouteReason{{Rule: rule, Says: o}}) == nil {
+			return o
+		}
+	}
+	return ""
 }
 
 func at(i int) *int { return &i }
