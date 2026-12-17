@@ -1104,8 +1104,13 @@ in the runner's own terms for approvers: the values of a field, on the
 entity or along a path from it), `quorum` (at least 1), `by` (when they
 decide by), and `start` (the earliest it may run). Each of `reasons`
 names an `effect` (its index), a `part` (the index of an unknown part), a
-`fence`, or a `rule`, with the `proof` the judge held for the effect. The
-route and its reasons always pass the kit's `ValidateRoute`. `pack` names
+`fence`, or a `rule`, with the `proof` the judge held for the effect, and
+`says` it in plain words: a rule that asks says its `detail`, a fence says
+why it holds, and a route of no one names each rule that judged the change
+and let it pass, saying its `aim` (its `title` where it has none), so a
+pass is written down with why. Words the kit would refuse as plain (a
+value, an address, a token) are never said. The route and its reasons
+always pass the kit's `ValidateRoute`. `pack` names
 the estate's gate packs that count, as `id@version`, comma separated, or
 the base pack when none does. `drafts` holds, for each gate pack that does
 not count yet, whole (`status: draft`) or in part (a rule drafted, or

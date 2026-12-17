@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/orchard-suite/platformkit/v3/annals"
 	"github.com/orchard-suite/platformkit/v3/change"
@@ -435,4 +436,57 @@ func show(rs []change.RouteReason) string {
 		b.WriteString(r.Fence + " " + r.Rule + " " + r.Proof + "}")
 	}
 	return b.String()
+}
+
+// Every reason says itself in plain words: a rule that asks says what it
+// found, a fence says why it holds, and a route of no one names each rule
+// that judged the change and let it pass, in the rule's aim.
+func TestReasonsSayWhy(t *testing.T) {
+	fake := &fakeAnnals{counts: map[annals.ProofKey]annals.Proof{
+		{Kind: "stops", Blueprint: "app", Path: "swap"}: {Watched: 7, Clean: 7},
+	}}
+	j := newJudge(t, gatePacks(t, nil), fake, nil)
+	ans := judgeOK(t, j, statement(change.ApplierHub, effect("stops", "app", "beacon", "swap", 1)))
+	if ans.Route.To != change.RouteNoOne || len(ans.Reasons) != 1 {
+		t.Fatalf("a proven disruption passes with its reason: %+v %s", ans.Route, show(ans.Reasons))
+	}
+	if r := ans.Reasons[0]; r.Rule != "effect.disruption-unproven" || r.Says != "The watch has proven the disruption harmless" || r.Effect != nil {
+		t.Fatalf("a pass names the rule and says its aim: %+v", r)
+	}
+
+	j = newJudge(t, gatePacks(t, nil), nil, nil)
+	ans = judgeOK(t, j, statement(change.ApplierHub, effect("stops", "app", "beacon", "swap", 1)))
+	if r := ans.Reasons[0]; r.Says != "the watch has proven stops on app by swap no further than claimed" {
+		t.Fatalf("an ask says what the rule found: %+v", r)
+	}
+
+	st := statement(change.ApplierAsker)
+	st.Unknown = []change.Unknown{{Thing: &change.Ref{Blueprint: "app", Key: "beacon"}, Part: "settings.feature_x", Why: change.WhyUnnamed}}
+	ans = judgeOK(t, j, st)
+	if len(ans.Reasons) != 1 || ans.Reasons[0].Says != saysUnnamed {
+		t.Fatalf("a fence says why it holds, and a held route names no pass: %+v", ans.Reasons)
+	}
+	ans = judgeOK(t, j, statement(change.ApplierAsker))
+	if len(ans.Reasons) != 1 || ans.Reasons[0].Says != saysAsker {
+		t.Fatalf("the asker fence says why: %+v", ans.Reasons)
+	}
+}
+
+// What a rule offers is said only as the kit takes plain words: folded to
+// one line, cut to the kit's length, and dropped for the next offer when it
+// holds a value.
+func TestSaysIsPlain(t *testing.T) {
+	if got := says("r", "sets env=prod", "A tag moves"); got != "A tag moves" {
+		t.Fatalf("a value falls back to the next offer: %q", got)
+	}
+	if got := says("r", "two\nlines  here"); got != "two lines here" {
+		t.Fatalf("folded to one line: %q", got)
+	}
+	long := says("r", strings.Repeat("é", 300))
+	if len(long) > change.MaxShort || !strings.HasSuffix(long, "…") || !utf8.ValidString(long) {
+		t.Fatalf("cut whole: %d %q", len(long), long)
+	}
+	if got := says("r", "user@example.com gains access"); got != "" {
+		t.Fatalf("an address is never said: %q", got)
+	}
 }
