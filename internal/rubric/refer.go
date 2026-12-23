@@ -1,0 +1,56 @@
+package rubric
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/orchard-suite/trellis/internal/pack"
+)
+
+// Refer holds a rubric's measures to the pack set it is scored with: each
+// pack, rule, scope, tier, and set of lines it names exists, so a name
+// written wrong refuses the rubric instead of reading unknown every pass.
+// A pack a source brings is known only when it is brought: a measure on
+// one is held to it then, and reads unknown until it is.
+func Refer(r *Rubric, set *pack.Set) []string {
+	var problems []string
+	bad := func(c *Criterion, format string, a ...any) {
+		problems = append(problems, fmt.Sprintf("%s: criterion %s: %s", r.ID, c.ID, fmt.Sprintf(format, a...)))
+	}
+	packOf := func(c *Criterion, id string) *pack.Pack {
+		if p, ok := set.Pack(id); ok {
+			return p
+		}
+		if _, fed := set.Fed[id]; !fed {
+			bad(c, "names pack %s, which the set does not judge", id)
+		}
+		return nil
+	}
+	for _, c := range r.Criteria() {
+		m := c.Measure
+		switch {
+		case m.Rules != nil:
+			p := packOf(c, m.Rules.Pack)
+			if p == nil {
+				continue
+			}
+			for _, id := range m.Rules.Rules {
+				if !slices.ContainsFunc(p.Rules, func(x *pack.Rule) bool { return x.ID == id }) {
+					bad(c, "names rule %s, which pack %s does not have", id, p.ID)
+				}
+			}
+			if m.Rules.Scope != "" && !p.HasScope(m.Rules.Scope) {
+				bad(c, "names scope %s, which pack %s does not have", m.Rules.Scope, p.ID)
+			}
+		case m.Tier != nil:
+			if p := packOf(c, m.Tier.Pack); p != nil && !slices.Contains(p.Tiers, m.Tier.AtLeast) {
+				bad(c, "names tier %s, which pack %s does not have", m.Tier.AtLeast, p.ID)
+			}
+		case m.Coverage != nil:
+			if _, ok := set.Standard[m.Coverage.Lines]; !ok {
+				bad(c, "reads the lines of %s, which is neither the edition nor a built-in set", m.Coverage.Lines)
+			}
+		}
+	}
+	return problems
+}

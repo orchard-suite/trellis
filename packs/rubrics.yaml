@@ -1,0 +1,27 @@
+pack: rubrics
+title: Rubrics
+about: Each rubric's document carries the version of the rubric trellis scores by
+version: 1.0.0
+family: platform
+# A rubric is data, and its document is made from it by trellis rubric
+# render, which writes the rubric's id and version at the top of every
+# page. The standard's source reads that marker from the document the
+# rubric names; a document no page of which carries it is version 0.
+tiers: [synced]
+
+rules:
+  - id: rubric.document
+    title: Rubric's document is another version
+    aim: Rubric's document carries the installed version
+    kind: rubric
+    severity: medium
+    tier: synced
+    standard: make-the-observability-standard-a-tool-not-prose
+    pillar: platform/control_plane
+    needs: { rubric: the document was not read }
+    check: int(rubric.document_version) == int(rubric.version)
+    detail: >-
+      int(rubric.document_version) == 0
+        ? "no page of %s carries the marker of rubric %s".format([rubric.document, rubric.id])
+        : "%s carries v%d of rubric %s, and v%d is scored".format([rubric.document, int(rubric.document_version), rubric.id, int(rubric.version)])
+    fix: Run trellis rubric render on the rubric's file and save the pages to its document, so people read the rubric the estate is scored by.

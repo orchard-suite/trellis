@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/orchard-suite/trellis/internal/rubric"
+)
+
+// runRubric is trellis rubric: render a rubric's document, or print the
+// pin an edition takes for it.
+func runRubric(args []string) error {
+	if len(args) == 0 {
+		return errors.New("trellis rubric render|pin file.yaml")
+	}
+	switch args[0] {
+	case "render":
+		return runRubricRender(args[1:])
+	case "pin":
+		return runRubricPin(args[1:])
+	}
+	return fmt.Errorf("trellis rubric: unknown command %q: render or pin", args[0])
+}
+
+func readRubric(fs *flag.FlagSet) (*rubric.Rubric, string, error) {
+	if fs.NArg() != 1 {
+		return nil, "", errors.New("name one rubric file")
+	}
+	file := fs.Arg(0)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, "", err
+	}
+	r, err := rubric.Parse(data, file)
+	return r, file, err
+}
+
+// runRubricRender writes the rubric's document as Markdown pages into
+// -out: how scoring works, a page per category, and the change log.
+func runRubricRender(args []string) error {
+	fs := flag.NewFlagSet("rubric render", flag.ContinueOnError)
+	out := fs.String("out", ".", "the folder the pages are written into")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	r, file, err := readRubric(fs)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		return err
+	}
+	for _, p := range rubric.Render(r, filepath.ToSlash(file)) {
+		path := filepath.Join(*out, p.Path)
+		if err := os.WriteFile(path, []byte(p.Text), 0o644); err != nil {
+			return err
+		}
+		fmt.Println(path)
+	}
+	return nil
+}
+
+// runRubricPin prints the pin an edition of the standard takes for the
+// rubric, as JSON.
+func runRubricPin(args []string) error {
+	fs := flag.NewFlagSet("rubric pin", flag.ContinueOnError)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	r, _, err := readRubric(fs)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(map[string]any{"pack": r.ID, "version": fmt.Sprint(r.Version), "hash": r.Hash, "origin": "estate", "on": true})
+}

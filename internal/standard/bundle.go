@@ -1,6 +1,7 @@
 package standard
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/trellis/internal/pack"
+	"github.com/orchard-suite/trellis/internal/rubric"
 )
 
 // Bundle is an installed edition kept whole: the edition and every file
@@ -25,6 +27,10 @@ type Bundle struct {
 	Estate      map[string][]byte `json:"estate"`
 	EstateCases map[string][]byte `json:"estate_cases"`
 	Sets        map[string][]byte `json:"sets"`
+	// Rubrics are the files in the packs folder's rubrics folder, and
+	// RubricCases those in its testdata.
+	Rubrics     map[string][]byte `json:"rubrics,omitempty"`
+	RubricCases map[string][]byte `json:"rubric_cases,omitempty"`
 	KeptAt      time.Time         `json:"kept_at"`
 }
 
@@ -52,6 +58,12 @@ func (l *Library) Bundle(ed *Edition, at time.Time) (*Bundle, error) {
 	}
 	if l.folder.FS != nil {
 		if b.Estate, err = yamlFiles(l.folder.FS); err != nil {
+			return nil, err
+		}
+		if b.Rubrics, err = yamlIn(l.folder.FS, rubric.Dir); err != nil {
+			return nil, err
+		}
+		if b.RubricCases, err = yamlIn(l.folder.FS, path.Join(rubric.Dir, "testdata")); err != nil {
 			return nil, err
 		}
 	}
@@ -85,7 +97,7 @@ func Restore(b *Bundle) (*Installed, error) {
 		return nil, err
 	}
 	folder := pack.Folder{}
-	if len(b.Estate) > 0 || len(b.EstateCases) > 0 {
+	if len(b.Estate) > 0 || len(b.EstateCases) > 0 || len(b.Rubrics) > 0 {
 		estate, err := held(b.Estate, ".")
 		if err != nil {
 			return nil, err
@@ -94,8 +106,18 @@ func Restore(b *Bundle) (*Installed, error) {
 		if err != nil {
 			return nil, err
 		}
-		for k, v := range own {
-			estate[k] = v
+		rubrics, err := held(b.Rubrics, rubric.Dir)
+		if err != nil {
+			return nil, err
+		}
+		rubricCases, err := held(b.RubricCases, path.Join(rubric.Dir, "testdata"))
+		if err != nil {
+			return nil, err
+		}
+		for _, more := range []fstest.MapFS{own, rubrics, rubricCases} {
+			for k, v := range more {
+				estate[k] = v
+			}
 		}
 		folder = pack.Folder{FS: estate, Path: "kept"}
 	}
@@ -125,4 +147,20 @@ func yamlFiles(fsys fs.FS) (map[string][]byte, error) {
 		out[n] = data
 	}
 	return out, nil
+}
+
+// yamlIn reads the .yaml files in dir of fsys, by name; none when dir is
+// not there.
+func yamlIn(fsys fs.FS, dir string) (map[string][]byte, error) {
+	sub, err := fs.Sub(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := fs.Stat(fsys, dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return map[string][]byte{}, nil
+		}
+		return nil, err
+	}
+	return yamlFiles(sub)
 }

@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/orchard-suite/trellis/internal/estate"
+	"github.com/orchard-suite/trellis/internal/rubric"
 	"github.com/orchard-suite/trellis/internal/sources"
 )
 
@@ -28,6 +29,7 @@ type Source struct {
 	client   *Client
 	mappings []*compiled
 	posture  bool
+	queries  []string
 	log      *slog.Logger
 	// have is the hub's lists as the last read found them; nil before the
 	// first.
@@ -62,6 +64,9 @@ func init() {
 			// to the settings file.
 			Include []string `yaml:"include"`
 			Posture bool     `yaml:"posture"`
+			// Queries are saved queries whose answers a rubric measures,
+			// by id: each is a saved_query subject.
+			Queries []string `yaml:"queries"`
 		}
 		if err := sources.Decode(node, &c); err != nil {
 			return nil, err
@@ -84,10 +89,15 @@ func init() {
 			}
 			c.Mappings = append(c.Mappings, maps...)
 		}
-		if len(c.Mappings) == 0 && !c.Posture {
-			return nil, errors.New("the orrery source needs mappings (or include: [standard]) or posture")
+		if len(c.Mappings) == 0 && !c.Posture && len(c.Queries) == 0 {
+			return nil, errors.New("the orrery source needs mappings (or include: [standard]), posture, or queries")
 		}
-		return NewSource(NewClient(c.URL, c.Token, env.Log), c.Mappings, c.Posture, env.Log)
+		src, err := NewSource(NewClient(c.URL, c.Token, env.Log), c.Mappings, c.Posture, env.Log)
+		if err != nil {
+			return nil, err
+		}
+		src.queries = c.Queries
+		return src, nil
 	})
 }
 
@@ -102,6 +112,9 @@ func (s *Source) Facts() []string {
 	}
 	if s.posture {
 		out = append(out, "posture", "access", "audience")
+	}
+	if len(s.queries) > 0 {
+		out = append(out, rubric.QueryFact)
 	}
 	return out
 }
@@ -216,6 +229,16 @@ func (s *Source) Collect(ctx context.Context, e *estate.Writer) error {
 		}
 	} else {
 		s.log.InfoContext(ctx, "orrery posture not read: the source does not ask for it")
+	}
+	for _, id := range s.queries {
+		h := e.Subject(rubric.QueryKind, id, id)
+		res, err := s.client.RunQuery(ctx, id)
+		if err != nil {
+			h.Miss(rubric.QueryFact, err.Error())
+			s.log.WarnContext(ctx, "orrery saved query unread; what measures it is unknown", "query", id, "error", err)
+			continue
+		}
+		_ = h.Set(rubric.QueryFact, res.Answer())
 	}
 	return nil
 }

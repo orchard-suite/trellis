@@ -438,3 +438,44 @@ func (c *Client) send(ctx context.Context, method, path, contentType string, bod
 	}
 	return answer{}, fmt.Errorf("orrery: giving up after %d tries: %w", c.retries+1, last)
 }
+
+// QueryResult is a saved query's answer, as the hub runs it.
+type QueryResult struct {
+	Columns []struct {
+		ID string `json:"id"`
+	} `json:"columns"`
+	Rows []struct {
+		Blueprint string `json:"blueprint"`
+		Key       string `json:"key"`
+		Values    []any  `json:"values"`
+	} `json:"rows"`
+	Counts    map[string]int `json:"counts"`
+	Truncated bool           `json:"truncated"`
+}
+
+// RunQuery runs a saved query as the token sees the catalog.
+func (c *Client) RunQuery(ctx context.Context, id string) (*QueryResult, error) {
+	var out QueryResult
+	if err := c.do(ctx, http.MethodGet, "/v1/queries/"+url.PathEscape(id)+"/run", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Answer is the query fact: how many rows matched, from every source, and
+// the first row's values by column id.
+func (q *QueryResult) Answer() map[string]any {
+	count := 0
+	for _, n := range q.Counts {
+		count += n
+	}
+	first := map[string]any{}
+	if len(q.Rows) > 0 {
+		for i, col := range q.Columns {
+			if i < len(q.Rows[0].Values) {
+				first[col.ID] = q.Rows[0].Values[i]
+			}
+		}
+	}
+	return map[string]any{"count": count, "first": first, "truncated": q.Truncated}
+}

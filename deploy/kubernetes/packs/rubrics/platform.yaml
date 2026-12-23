@@ -1,0 +1,96 @@
+# An estate's own rubric: one weighted score of how well its platform is
+# built against its own standard, scored by trellis on every refresh from
+# the verdicts it already gave. It sits in the packs folder's rubrics/
+# folder; the standard's edition pins it by version and hash
+# (trellis rubric pin rubrics/platform.yaml), and
+# trellis test -packs-dir packs holds it to testdata/platform.yaml.
+rubric: platform
+title: Platform build
+about: >
+  How well Acme's platform is built against its own written standard: how
+  software is built and delivered, what the catalog knows, and how much of
+  the standard a running rule checks.
+version: 2
+better: higher
+max: 100
+subject: { kind: organization, key: acme }
+owner: { kind: team, key: platform }
+document: acme/platform-rubric
+report: https://catalog.example.test/reports/platform-score
+categories:
+  - id: delivery
+    title: Delivery
+    about: Every repository is built and shipped the one way the estate builds software.
+    weight: 40
+    criteria:
+      - id: agents-md
+        title: Repositories carry their instructions
+        why: An agent that lands in a repository reads its AGENTS.md first; without one it guesses how to build and test.
+        points: 20
+        measure: { rules: { pack: build, rules: [build.agents-md, build.claude-md], scope: built_repo } }
+        bands:
+          met: { min: 95 }
+          partial: { min: 80, earns: 0.5 }
+        action: Add an AGENTS.md at the root of each repository that lacks one, and fold any CLAUDE.md into it.
+        effort: S
+        refs: [baseline/build]
+      - id: self-describing
+        title: Apps describe themselves
+        why: The catalog knows a service only from the file beside it; an app without one is invisible to every reader.
+        points: 20
+        measure: { rules: { pack: build, rules: [build.self-describing] } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 60, earns: 0.5 }
+        action: Add an orrery.yaml beside every app a repository runs.
+        effort: M
+        refs: [baseline/build]
+  - id: catalog
+    title: Catalog
+    weight: 30
+    criteria:
+      - id: apps-owned
+        title: Apps are owned
+        why: An app nobody answers for has nobody to page and nobody to fix it.
+        points: 20
+        measure: { tier: { pack: catalog, at_least: owned } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 70, earns: 0.5 }
+        action: Give every live app an owner and a classification in the catalog.
+        effort: M
+        refs: [baseline/catalog.described]
+      - id: stale-apps
+        title: No app goes unseen
+        why: An app the catalog has not seen in a month is either gone or unwatched.
+        points: 10
+        measure: { query: { id: unseen-apps, value: count } }
+        bands:
+          met: { max: 0 }
+          partial: { max: 3, earns: 0.5 }
+        action: Retire or reconnect every app the unseen-apps query lists.
+        effort: S
+  - id: enforcement
+    title: Enforcement
+    weight: 30
+    criteria:
+      - id: lines-checked
+        title: The standard is checked, not only written
+        why: A line no running rule checks is prose; nobody learns when it breaks.
+        points: 30
+        measure: { coverage: { lines: baseline } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 60, earns: 0.5 }
+        action: Turn on a pack for every line of the standard that no running rule checks.
+        effort: L
+        refs: [baseline]
+changes:
+  - version: 2
+    date: 2026-12-01
+    what: Unseen apps count by the unseen-apps query, worth 10 points; owned apps drop to 20.
+    record: PLAT-0002
+  - version: 1
+    date: 2026-11-01
+    what: The first version.
+    record: PLAT-0001

@@ -93,10 +93,12 @@ type ScorecardPart struct {
 	Rules map[string][]ScorecardRule `json:"rules"`
 }
 
-// ScorecardFilter is the one filter trellis writes: the checks field is set.
+// ScorecardFilter is a filter trellis writes: the checks field is set, or
+// a field equals a value.
 type ScorecardFilter struct {
 	Field string `json:"field"`
 	Op    string `json:"op"`
+	Value any    `json:"value,omitempty"`
 }
 
 // ScorecardRule is one pack rule, judged by trellis.

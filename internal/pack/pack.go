@@ -548,6 +548,22 @@ type Set struct {
 	// pass, by pack id. Their rules are known only once the source brings
 	// them, so the lines that name them wait here until With.
 	Fed map[string]Fed
+	// Standard are the lines of the standard in force, whole, by where
+	// they come from: Edition for the edition's lines, and each built-in
+	// set's id for its own, so a rubric can ask which of them a rule
+	// checks.
+	Standard map[string][]StandardLine
+}
+
+// Edition is the key of Set.Standard that holds the edition's lines.
+const Edition = "edition"
+
+// StandardLine is one line of the standard as a rubric reads it: its
+// citation, its area, and the entries of its checked_by.
+type StandardLine struct {
+	Ref       string   `json:"ref"`
+	Area      string   `json:"area,omitempty"`
+	CheckedBy []string `json:"checked_by,omitempty"`
 }
 
 // Fed is a pack the standard names as one a source brings each pass, and
@@ -863,7 +879,7 @@ func (s *Set) Add(more *Set) {
 // one it feeds but turns off is left out quietly. A fed pack's waiting
 // lines are named on its rules here, as an install names a pinned pack's.
 func (s *Set) With(more []Brought) (*Set, []error) {
-	out := &Set{Packs: append([]*Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines, Fed: s.Fed}
+	out := &Set{Packs: append([]*Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines, Fed: s.Fed, Standard: s.Standard}
 	rules := map[string]string{}
 	for _, r := range s.Rules() {
 		rules[r.ID] = r.Pack
@@ -955,6 +971,23 @@ func (s *Set) Rule(id string) (*Rule, bool) {
 		}
 	}
 	return nil, false
+}
+
+// HasScope says whether the pack defines the named scope.
+func (p *Pack) HasScope(name string) bool {
+	_, ok := p.scopes[name]
+	return ok
+}
+
+// InScope says whether a prepared subject is inside the pack's named
+// scope, with the pack's parameters; an error when the scope reads a fact
+// the subject lacks, or the pack has no such scope.
+func (p *Pack) InScope(name string, s *Prepared, params map[string]any) (bool, error) {
+	prog, ok := p.scopes[name]
+	if !ok {
+		return false, fmt.Errorf("pack %s has no scope %s", p.ID, name)
+	}
+	return evalBool(prog, s.with(params))
 }
 
 // Checked is the rules of the set that one entry of a line's checked_by

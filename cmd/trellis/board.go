@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/orchard-suite/trellis/internal/obs"
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/relay"
+	"github.com/orchard-suite/trellis/internal/rubric"
 	"github.com/orchard-suite/trellis/internal/server"
 	"github.com/orchard-suite/trellis/internal/sinks/webhook"
 	"github.com/orchard-suite/trellis/internal/sources"
@@ -93,10 +95,11 @@ func runBoard(path, extraPacks string, once bool) error {
 		defer hist.Close()
 		keeper = kept{hist}
 	}
-	packs, exceptions, err := estatePacks(ctx, cfg, extraPacks, metrics, keeper, log)
+	plan, err := estatePacks(ctx, cfg, extraPacks, metrics, keeper, log)
 	if err != nil {
 		return fail(err)
 	}
+	packs, exceptions := plan.packs, plan.exceptions
 	set := packs.Current()
 	opts, err := cfg.Options(judge.Merge(set))
 	if err != nil {
@@ -125,6 +128,7 @@ func runBoard(path, extraPacks string, once bool) error {
 		if err != nil {
 			return fail(err)
 		}
+		sink.UseRubricCards(o.RubricScorecards)
 		sinks = append(sinks, board.Sink{Name: "orrery", Push: sink.Push})
 		log.Info("findings will be written to orrery", "url", o.URL)
 	}
@@ -138,6 +142,11 @@ func runBoard(path, extraPacks string, once bool) error {
 	for _, u := range board.Unwritten(set, board.Written(srcs)) {
 		log.Warn("rule reads facts no source writes; it can only answer no data", "rule", u.Rule, "facts", strings.Join(u.Facts, ","))
 	}
+	scores := rubric.Keeper(&rubric.Memory{})
+	if hist != nil {
+		scores = hist
+	}
+	b.Score(board.Scoring{Rubrics: plan.rubrics, Keeper: scores, Document: plan.document})
 	if hist != nil {
 		b.Record(history.Recorder(hist, history.Window), hist.Opened)
 		go keepPruned(ctx, hist, cfg.History.RetentionDays, log)
@@ -396,7 +405,23 @@ func printOnce(w io.Writer, snap *board.Snapshot) {
 			fmt.Fprintf(w, "waiver ignored %s: %s\n", wv.Key(), wv.Problem)
 		}
 	}
+	for _, d := range snap.Scores {
+		s := d.Score
+		fmt.Fprintf(w, "rubric %s v%d %s/%s (better %s) evidence=%s%% weakest=%s\n", s.Rubric, s.Version, num(s.Total), num(s.Max), s.Better, num(s.Evidence), s.Weakest)
+		for _, c := range s.Criteria {
+			measure := "unknown"
+			if c.Measure != nil {
+				measure = num(*c.Measure) + c.Unit
+			}
+			fmt.Fprintf(w, "criterion %-28s %-8s %s/%s measure=%s %s\n", c.ID, c.State, num(c.Points), num(c.Max), measure, c.Reading.Reason)
+		}
+		for i, a := range d.Actions.Actions {
+			fmt.Fprintf(w, "action %d %-28s gain=%s what_if=%s effort=%s: %s\n", i+1, a.Criterion, num(a.Gain), num(a.WhatIf), a.Effort, a.Action)
+		}
+	}
 }
+
+func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {

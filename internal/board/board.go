@@ -20,6 +20,7 @@ import (
 	"github.com/orchard-suite/trellis/internal/judge"
 	"github.com/orchard-suite/trellis/internal/meter"
 	"github.com/orchard-suite/trellis/internal/pack"
+	"github.com/orchard-suite/trellis/internal/rubric"
 	"github.com/orchard-suite/trellis/internal/sources"
 	"github.com/orchard-suite/trellis/internal/standard"
 	"github.com/orchard-suite/trellis/internal/trend"
@@ -59,6 +60,12 @@ type Snapshot struct {
 	Standard *standard.Status `json:"standard,omitempty"`
 	// Events are what changed since the pass before; none on the first.
 	Events []Event `json:"events"`
+	// Scores are each rubric's score for the pass's day, what moved since
+	// the day before, and the ranked actions; none when the board scores
+	// no rubric.
+	Scores []rubric.Day `json:"scores,omitempty"`
+	// Rubrics are the rubrics the pass scored by.
+	Rubrics []*rubric.Rubric `json:"-"`
 	// Trends are what history knew after this pass was recorded; nil with
 	// no history.
 	Trends *trend.Trends `json:"-"`
@@ -72,6 +79,18 @@ type Send struct {
 	OK       bool          `json:"ok"`
 	Error    string        `json:"error,omitempty"`
 	Duration time.Duration `json:"duration"`
+}
+
+// Scoring is how the board scores rubrics each pass.
+type Scoring struct {
+	// Rubrics are the rubrics in force: the edition's, or the folder's
+	// with no standard.
+	Rubrics func() []*rubric.Rubric
+	// Keeper keeps one score per rubric per day.
+	Keeper rubric.Keeper
+	// Document is the address a person reads a rubric's document at, ""
+	// when it names none.
+	Document func(*rubric.Rubric) string
 }
 
 // Recorder keeps a pass and returns the trends it now knows. It runs
@@ -99,6 +118,7 @@ type Board struct {
 	record  Recorder
 	opened  OpenedAt
 	after   []func(*estate.Estate)
+	scoring Scoring
 	log     *slog.Logger
 
 	mu        sync.RWMutex
@@ -187,6 +207,19 @@ func Unwritten(set *pack.Set, written map[string]bool) []Unread {
 func (b *Board) Record(r Recorder, opened OpenedAt) {
 	b.record = r
 	b.opened = opened
+}
+
+// Score scores the rubrics s gives on every pass, after the judge and
+// before the pass is recorded and sent.
+func (b *Board) Score(s Scoring) { b.scoring = s }
+
+// ScoreDays are the scores kept for the rubric from since, a day, oldest
+// first; none when the board scores no rubric.
+func (b *Board) ScoreDays(ctx context.Context, id, since string) ([]rubric.Score, error) {
+	if b.scoring.Keeper == nil {
+		return []rubric.Score{}, nil
+	}
+	return b.scoring.Keeper.Days(ctx, id, since)
 }
 
 // Then calls f with each pass's estate once the pass is published, before
@@ -341,6 +374,7 @@ func (b *Board) pass(ctx context.Context) *Snapshot {
 	if prev != nil {
 		snap.Events = Diff(prev.Evaluation, ev)
 	}
+	snap.Scores = b.score(ctx, e, snap)
 	if b.record != nil {
 		t, err := b.record(ctx, snap)
 		if err != nil {
@@ -385,6 +419,44 @@ func (b *Board) pass(ctx context.Context) *Snapshot {
 	}
 	b.mu.Unlock()
 	return &done
+}
+
+// score scores every rubric in force over the pass, against the score
+// kept for the day before, and keeps the day's. A score that cannot be
+// kept, or a day before that cannot be read, is logged; the pass goes on.
+func (b *Board) score(ctx context.Context, e *estate.Estate, snap *Snapshot) []rubric.Day {
+	if b.scoring.Rubrics == nil {
+		return nil
+	}
+	rubrics := b.scoring.Rubrics()
+	if len(rubrics) == 0 {
+		return nil
+	}
+	snap.Rubrics = rubrics
+	in := rubric.Input{At: snap.RefreshedAt, Estate: e, Evaluation: &snap.Evaluation, Set: snap.Packs}
+	day := snap.RefreshedAt.Format(time.DateOnly)
+	out := make([]rubric.Day, 0, len(rubrics))
+	for _, r := range rubrics {
+		var prev *rubric.Score
+		if b.scoring.Keeper != nil {
+			var err error
+			if prev, err = b.scoring.Keeper.Before(ctx, r.ID, day); err != nil {
+				b.log.ErrorContext(ctx, "the score kept before could not be read; the day's diff starts over", "rubric", r.ID, "error", err)
+			}
+		}
+		d := rubric.Today(r, in, prev)
+		if b.scoring.Document != nil {
+			d.Document = b.scoring.Document(r)
+		}
+		if b.scoring.Keeper != nil {
+			if err := b.scoring.Keeper.Keep(ctx, d.Score); err != nil {
+				b.log.ErrorContext(ctx, "the day's score could not be kept", "rubric", r.ID, "error", err)
+			}
+		}
+		b.log.InfoContext(ctx, "scored", "rubric", r.Ref(), "total", d.Score.Total, "max", d.Score.Max, "evidence", d.Score.Evidence, "moves", len(d.Diff.Moves))
+		out = append(out, d)
+	}
+	return out
 }
 
 // passPacks is the estate's packs and those each source brought, in the

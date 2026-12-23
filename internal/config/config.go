@@ -122,6 +122,9 @@ type Orrery struct {
 	Write orrery.Write `yaml:"write"`
 	// Scorecards, when set, puts one hub scorecard per tiered pack.
 	Scorecards *orrery.Scorecards `yaml:"scorecards"`
+	// RubricScorecards, when set, puts one hub scorecard per rubric, on
+	// the assessment blueprint, which write must name.
+	RubricScorecards *orrery.RubricCards `yaml:"rubric_scorecards"`
 }
 
 // Machine is who may call the machine door. A token is never the settings
@@ -369,6 +372,9 @@ func Parse(raw []byte) (*Config, error) {
 	if o := c.Sinks.Orrery; o != nil {
 		if err := o.Scorecards.Check(); err != nil {
 			return nil, fmt.Errorf("config: sinks.orrery: %w", err)
+		}
+		if o.RubricScorecards != nil && o.Write.Assessment == "" {
+			return nil, fmt.Errorf("config: sinks.orrery: rubric_scorecards needs write.assessment, the blueprint the scorecards score")
 		}
 	}
 	if h := c.History; h != nil {

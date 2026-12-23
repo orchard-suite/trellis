@@ -3,8 +3,10 @@
 # rest, so an estate's own edits stay. The ids here are roles, not names:
 # trellis writes each into the blueprint the sink's `write` settings name
 # (finding_security, finding_platform, verdict, pack, pillar, rule,
-# waiver), so an estate keeps its own words. The rule and waiver lists are
-# written, and offered, only when the estate names their blueprints. A
+# waiver, assessment, assessment_category, assessment_criterion, rubric),
+# so an estate keeps its own words. The rule and waiver lists, and the
+# four rubric roles, are written, and offered, only when the estate names
+# their blueprints. A
 # relation whose target is a role targets the blueprint that role is
 # written into. Each finding, verdict, and weighed waiver also links to the
 # entity it is about, through a relation trellis adds for every blueprint a
@@ -180,3 +182,118 @@ blueprints:
       id: { type: string, title: Granted as, description: "Its id where it was granted, such as a policy engine's exemption id.", overridable: false }
       covers: { type: number, description: Findings it sets aside now., overridable: false }
       board: { type: url, title: On the board, overridable: false }
+
+  # The rubric roles: a weighted score of how well a subject is built
+  # against a rubric, kept as data. Trellis writes them from its scores
+  # when the estate names their blueprints; another tool that scores its
+  # own rubric writes the same shape under its own scope.
+  - id: assessment
+    title: Assessment
+    group: Operations
+    icon: checklist
+    description: >
+      One subject scored against one rubric family: the score, out of what, which way is better,
+      the weakest category, and how complete the evidence was. Keyed by rubric/kind/subject.
+      Written every refresh by the tool that scores it; the score's past is kept two years and
+      drawn weekly, beside the rubric version it was scored by, so a version change shows on the
+      trend. A measure no source could read earns no points and lowers the evidence, never the
+      measure.
+    lifecycle: { grace: { runs: 2, duration: 1h } }
+    fields:
+      rubric: { type: string, chip: true, description: The rubric family's id., overridable: false }
+      kind: { type: string, chip: true, title: Subject kind, overridable: false }
+      subject: { type: string, description: The subject's key., overridable: false }
+      score: { type: number, description: The score now., overridable: false }
+      max: { type: number, description: The most the score can be., overridable: false }
+      better: { type: enum, values: [higher, lower], chip: true, description: Which way the score is better., overridable: false }
+      weakest: { type: string, chip: true, title: Weakest category, description: The category with the least of its weight earned., overridable: false }
+      evidence: { type: number, title: Evidence %, description: "The share of the points whose measure was read; the rest are unknown and earn nothing.", overridable: false }
+      rubric_version: { type: number, title: Rubric version, description: The rubric version the score was made by., overridable: false }
+      rubric_hash: { type: string, title: Rubric hash, description: The hash of the rubric file the score was made by., overridable: false }
+      last_scored: { type: datetime, title: Last scored, overridable: false }
+      change_1d: { type: number, title: 1-day change, description: "The score's move since the day before, the better way: above 0 is better.", overridable: false }
+      checks: { type: object, title: Checks, description: "Every criterion by id: pass (met), fail (partial or missing), or unknown (no source could read it). The rubric's scorecard judges each from here.", overridable: false }
+      owner: { type: string, chip: true, description: The team that answers for the subject's score., overridable: false }
+      history: { type: number, title: Score kept, calculation: score, history: { keep: 730d }, description: The score's past, kept two years., overridable: false }
+      trend: { type: trend, title: Score trend, history: { of: history, every: 1w, last: 104w }, description: The score each week over two years., overridable: false }
+      version_history: { type: number, title: Version kept, calculation: rubric_version, history: { keep: 730d }, description: The rubric version's past, kept two years., overridable: false }
+      version_trend: { type: trend, title: Rubric version, history: { of: version_history, every: 1w, last: 104w }, description: "The rubric version each week: a step marks when the rubric changed.", overridable: false }
+      document: { type: url, title: Rubric document, overridable: false }
+      board: { type: url, title: On the board, overridable: false }
+      scorecard: { type: url, title: Scorecard, overridable: false }
+      report: { type: url, title: Report, overridable: false }
+    relations:
+      rubric: { target: rubric, many: false, title: Rubric, inverseTitle: Assessments }
+
+  - id: assessment_category
+    title: Assessment category
+    group: Operations
+    icon: checklist
+    description: >
+      One category of an assessment: the points it earned of its weight, its evidence, its worst
+      criterion, and its two-year trend. Keyed by the assessment's key and the category's id.
+    canvas: { default: hidden }
+    lifecycle: { grace: { runs: 2, duration: 1h } }
+    fields:
+      rubric: { type: string, chip: true, overridable: false }
+      category: { type: string, description: The category's id in the rubric., overridable: false }
+      points: { type: number, description: The points it earned., overridable: false }
+      max: { type: number, description: Its weight in the rubric., overridable: false }
+      evidence: { type: number, title: Evidence %, overridable: false }
+      worst: { type: string, title: Worst criterion, description: The criterion that lost the most points., overridable: false }
+      history: { type: number, title: Points kept, calculation: points, history: { keep: 730d }, overridable: false }
+      trend: { type: trend, title: Points trend, history: { of: history, every: 1w, last: 104w }, overridable: false }
+      board: { type: url, title: On the board, overridable: false }
+    relations:
+      assessment: { target: assessment, many: false, title: Assessment, inverseTitle: Categories }
+
+  - id: assessment_criterion
+    title: Assessment criterion
+    group: Operations
+    icon: checklist
+    description: >
+      One criterion of an assessment: met, partial, missing, or unknown, the points it lost, the
+      one action that meets it and its effort, the rules it reads, and their open findings.
+      Keyed by the category's key and the criterion's id.
+    canvas: { default: hidden }
+    lifecycle: { grace: { runs: 2, duration: 1h } }
+    fields:
+      rubric: { type: string, chip: true, overridable: false }
+      category: { type: string, chip: true, overridable: false }
+      criterion: { type: string, description: The criterion's id in the rubric., overridable: false }
+      state: { type: enum, values: [met, partial, missing, unknown], chip: true, colors: { met: green, partial: yellow, missing: red, unknown: grey }, overridable: false }
+      measure: { type: number, description: "What it measured: a share in percent, or a query's number. Empty when unknown.", overridable: false }
+      unit: { type: string, overridable: false }
+      points: { type: number, overridable: false }
+      max: { type: number, overridable: false }
+      lost: { type: number, title: Points lost, overridable: false }
+      evidence: { type: number, title: Evidence %, overridable: false }
+      reason: { type: string, description: Why its measure is unknown., overridable: false }
+      action: { type: string, description: The one action that meets it., overridable: false }
+      effort: { type: enum, values: [S, M, L], chip: true, overridable: false }
+      gain: { type: number, description: The points meeting it wins back, scored again with it met., overridable: false }
+      refs: { type: array, description: "Where the criterion comes from: lines, records, or documents.", overridable: false }
+      rule: { type: string, description: The rules it reads., overridable: false }
+      findings: { type: number, title: Open findings, description: Open findings of the rules it reads., overridable: false }
+      board: { type: url, title: On the board, overridable: false }
+    relations:
+      category: { target: assessment_category, many: false, title: Category, inverseTitle: Criteria }
+      assessment: { target: assessment, many: false, title: Assessment, inverseTitle: Criteria }
+
+  - id: rubric
+    title: Rubric
+    group: Operations
+    icon: checklist
+    description: >
+      One version of a rubric: when it was released, what changed, the record that adopted it, and
+      its document. Keyed by rubric@vN. The version scored by now carries its hash.
+    lifecycle: { grace: { runs: 2, duration: 1h } }
+    fields:
+      rubric: { type: string, chip: true, description: The rubric family's id., overridable: false }
+      version: { type: number, overridable: false }
+      hash: { type: string, description: The hash of the rubric file; only on the version scored by now., overridable: false }
+      current: { type: boolean, chip: true, description: The version scored by now., overridable: false }
+      released: { type: datetime, overridable: false }
+      changed: { type: markdown, title: What changed, overridable: false }
+      record: { type: string, title: Adopted by, description: The decision record that adopted it., overridable: false }
+      document: { type: url, title: Document, overridable: false }

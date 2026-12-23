@@ -1,0 +1,13 @@
+{
+  "name": "trellis",
+  "owner": { "name": "orchard-suite" },
+  "description": "trellis: one judge over an estate's standards, with skills for agents.",
+  "plugins": [
+    {
+      "name": "trellis",
+      "description": "Write, pin, publish, and read an estate's rubric scores in trellis.",
+      "source": "./",
+      "category": "development"
+    }
+  ]
+}

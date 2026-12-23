@@ -2,11 +2,15 @@ package history
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/orchard-suite/trellis/internal/rubric"
 )
 
 // TestPostgresKeepsSpansAcrossPasses runs against a real database when
@@ -141,5 +145,44 @@ func TestPostgresKeepsOneEditionPerScope(t *testing.T) {
 	got, err := p.KeptEdition(ctx, "organization:acme")
 	if err != nil || !strings.Contains(string(got), `"version": 2`) {
 		t.Fatalf("kept %s, %v; want the second edition in place of the first", got, err)
+	}
+}
+
+// TestPostgresKeepsOneScoreADay runs against a real database when
+// TRELLIS_TEST_POSTGRES names an empty one it may use.
+func TestPostgresKeepsOneScoreADay(t *testing.T) {
+	url := os.Getenv("TRELLIS_TEST_POSTGRES")
+	if url == "" {
+		t.Skip("TRELLIS_TEST_POSTGRES is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	score := func(day time.Time, total float64) rubric.Score {
+		return rubric.Score{Rubric: "platform", Version: 1, Hash: "sha256:one", Better: rubric.Higher, Max: 10, Day: day.Format(time.DateOnly), At: day, Total: total, Categories: []rubric.CategoryScore{}, Criteria: []rubric.CriterionScore{}}
+	}
+	for _, s := range []rubric.Score{score(at, 4), score(at.Add(time.Hour), 6), score(at.AddDate(0, 0, 1), 8)} {
+		if err := p.Keep(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prev, err := p.Before(ctx, "platform", "2026-12-02")
+	if err != nil || prev == nil || prev.Total != 6 {
+		t.Fatalf("before the second day: %+v, %v; want the first day's last score", prev, err)
+	}
+	want, _ := json.Marshal(score(at.Add(time.Hour), 6))
+	if got, _ := json.Marshal(prev); string(got) != string(want) {
+		t.Fatalf("a kept score reads back as other bytes:\n%s\n%s", got, want)
+	}
+	if none, err := p.Before(ctx, "platform", "2026-12-01"); err != nil || none != nil {
+		t.Fatalf("before the first day: %+v, %v", none, err)
+	}
+	days, err := p.Days(ctx, "platform", "2026-11-01")
+	if err != nil || len(days) != 2 || days[0].Total != 6 || days[1].Total != 8 {
+		t.Fatalf("days %+v, %v", days, err)
 	}
 }

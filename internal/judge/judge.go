@@ -217,6 +217,9 @@ type SubjectVerdict struct {
 	// The subject reaches a tier exactly when every rule here of that tier
 	// or a lower one is pass.
 	Checks map[string]map[string]CheckState `json:"checks,omitempty"`
+	// Answers are every counted rule that applies to the subject, tiered
+	// or not, by rule id, as Checks holds them, for a rubric to read.
+	Answers map[string]CheckState `json:"-"`
 	// Facts are the subject's facts with where and when each was read.
 	Facts map[string]estate.Fact `json:"facts,omitempty"`
 	// Missed are the facts a source failed to read, with why.
@@ -533,8 +536,13 @@ func Evaluate(e *estate.Estate, set *pack.Set, o Options) Evaluation {
 			// counted tiered rule spoke at all.
 			blocked := map[string]int{}
 			tiered := map[string]bool{}
-			// note records a counted tiered rule's state on the subject.
+			// note records a counted rule's state on the subject, and a
+			// tiered one's in its pack's checks.
 			note := func(r *pack.Rule, st CheckState) {
+				if sv.Answers == nil {
+					sv.Answers = map[string]CheckState{}
+				}
+				sv.Answers[r.ID] = st
 				if r.Tier == "" {
 					return
 				}

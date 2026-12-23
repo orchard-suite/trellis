@@ -10,6 +10,7 @@ import (
 
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/packtest"
+	"github.com/orchard-suite/trellis/internal/rubric"
 )
 
 // Library is every pack trellis can install: the built-in packs with their
@@ -24,6 +25,15 @@ type Library struct {
 	fixtures, local []*packtest.Fixtures
 	// localRaw are the folder's fixture files as read, by name.
 	localRaw map[string][]byte
+}
+
+// Rubrics reads the rubrics in the packs folder's rubrics folder, with
+// their fixtures, as they are now.
+func (l *Library) Rubrics() ([]*rubric.Rubric, map[string]*rubric.Fixtures, error) {
+	if l.folder.FS == nil {
+		return nil, map[string]*rubric.Fixtures{}, nil
+	}
+	return rubric.Load(l.folder.FS, rubric.Dir, l.folder.Path)
 }
 
 // NewLibrary reads the sets and the fixtures once; the packs are read at
@@ -104,6 +114,9 @@ type Installed struct {
 	// Fed are the packs the edition names as brought by a source, as
 	// pack@source.
 	Fed []string
+	// Rubrics are the rubrics the edition pins, each held to its
+	// fixtures.
+	Rubrics []*rubric.Rubric
 }
 
 // Install makes the pack set ed says: each pack it pins and switches on,
@@ -123,6 +136,35 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 		pins = ed.Packs
 		out.Edition, out.Hash = ed.Ref(), ed.Hash
 	}
+	rubrics, rubricCases, err := l.Rubrics()
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]*rubric.Rubric{}
+	for _, r := range rubrics {
+		byID[r.ID] = r
+	}
+	// A pin that names a rubric of the folder pins the rubric, by version
+	// and hash, as a pack is pinned; the rest are packs.
+	var packPins []Pin
+	for _, p := range pins {
+		r, isRubric := byID[p.Pack]
+		if !isRubric {
+			packPins = append(packPins, p)
+			continue
+		}
+		if p.Origin == FromSource || len(p.Parameters) > 0 {
+			return nil, fmt.Errorf("the edition pins rubric %s as a pack of origin %s or with parameters; a rubric is pinned by version and hash alone", p.Pack, p.Origin)
+		}
+		if !p.On {
+			continue
+		}
+		if p.Version != fmt.Sprint(r.Version) || p.Hash != r.Hash {
+			return nil, fmt.Errorf("the edition pins rubric %s v%s %s, and trellis has %s %s (%s)", p.Pack, p.Version, p.Hash, r.Ref(), r.Hash, r.Source)
+		}
+		out.Rubrics = append(out.Rubrics, r)
+	}
+	pins = packPins
 	pinned := map[string]Pin{}
 	var ids []string
 	for _, p := range pins {
@@ -197,6 +239,14 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 			problems = append(problems, p.ID+": "+problem)
 		}
 	}
+	for _, r := range out.Rubrics {
+		if _, clash := set.Pack(r.ID); clash {
+			return nil, fmt.Errorf("rubric %s has the id of a pack the edition judges by; a pin could name either", r.ID)
+		}
+		for _, problem := range rubric.Check(r, rubricCases[r.ID]) {
+			problems = append(problems, "rubric "+problem)
+		}
+	}
 	if len(problems) > 0 {
 		const most = 5
 		more := ""
@@ -204,7 +254,7 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 			more = fmt.Sprintf("; and %d more", len(problems)-most)
 			problems = problems[:most]
 		}
-		return nil, fmt.Errorf("pack cases fail: %s%s", strings.Join(problems, "; "), more)
+		return nil, fmt.Errorf("cases fail: %s%s", strings.Join(problems, "; "), more)
 	}
 	lines, err := l.lines(set, ed, pinned, out.Baseline)
 	if err != nil {
@@ -212,8 +262,35 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 	}
 	set.Lines = lines
 	set.Fed = fed(pins, ed)
+	set.Standard = l.StandardLines(ed)
+	for _, r := range out.Rubrics {
+		if problems := rubric.Refer(r, set); len(problems) > 0 {
+			return nil, fmt.Errorf("rubric %s does not fit the edition: %s", r.Ref(), strings.Join(problems, "; "))
+		}
+	}
 	out.Set = set
 	return out, nil
+}
+
+// StandardLines are the lines a rubric's coverage reads: the edition's,
+// when there is one, and every built-in set's, by its id.
+func (l *Library) StandardLines(ed *Edition) map[string][]pack.StandardLine {
+	out := map[string][]pack.StandardLine{}
+	for _, s := range l.sets {
+		lines := make([]pack.StandardLine, 0, len(s.Lines))
+		for _, sl := range s.Lines {
+			lines = append(lines, pack.StandardLine{Ref: s.Ref(sl), Area: sl.Area, CheckedBy: sl.CheckedBy})
+		}
+		out[s.ID] = lines
+	}
+	if ed != nil {
+		lines := make([]pack.StandardLine, 0, len(ed.Lines))
+		for _, ln := range ed.Lines {
+			lines = append(lines, pack.StandardLine{Ref: ln.Ref, Area: ln.Area, CheckedBy: ln.CheckedBy})
+		}
+		out[pack.Edition] = lines
+	}
+	return out
 }
 
 // lines are the lines each rule checks: the edition's, and, for a rule of

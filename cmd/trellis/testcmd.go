@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/orchard-suite/trellis/internal/pack"
 	"github.com/orchard-suite/trellis/internal/packtest"
+	"github.com/orchard-suite/trellis/internal/rubric"
 )
 
 // runTest holds an estate's packs to their fixtures before they are
@@ -62,11 +64,30 @@ func runTest(args []string) error {
 		return err
 	}
 	problems := packtest.Run(set, fx)
+	rubrics, cases, err := rubric.Load(os.DirFS(*dir), rubric.Dir, *dir)
+	if err != nil {
+		return err
+	}
+	problems = append(problems, rubric.Test(rubrics, cases)...)
+	// A rubric's measures name packs, rules, scopes, tiers, and lines: held
+	// to every pack the estate could switch on, and the built-in sets.
+	lib, err := library(*dir)
+	if err != nil {
+		return err
+	}
+	board.Standard = lib.StandardLines(nil)
+	for _, r := range rubrics {
+		problems = append(problems, rubric.Refer(r, board)...)
+	}
 	for _, p := range problems {
 		fmt.Println(p)
 	}
 	rules := len(set.Rules())
-	fmt.Printf("%d packs, %d rules, %d problems\n", len(set.Packs), rules, len(problems))
+	criteria := 0
+	for _, r := range rubrics {
+		criteria += len(r.Criteria())
+	}
+	fmt.Printf("%d packs, %d rules, %d rubrics, %d criteria, %d problems\n", len(set.Packs), rules, len(rubrics), criteria, len(problems))
 	if len(problems) > 0 {
 		return &failure{n: len(problems), floor: "fixture"}
 	}

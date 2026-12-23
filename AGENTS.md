@@ -92,6 +92,21 @@ never restate it.
   with one from it behind it, and a waiver that names a `Line` is set
   aside on every rule that checks the line, or only on the `Rules` it
   names; a named rule that does not check the line waives nothing.
+- `internal/rubric` is a rubric (ORC-4027): a weighted reading of the verdicts the
+  judge gave, kept as data in the packs folder's `rubrics/` and pinned by
+  an edition by version and hash as a pack is. `Parse` holds the format,
+  `Refer` holds a rubric to the pack set it is scored over, and `Check`
+  runs its cases. `Today` is a pure function of the pass, the rubric, and
+  the score kept before it: the score, the diff with each move's cause
+  (estate, evidence, or rubric), and the ranked actions, each what-if
+  scored by the same `Settle`. It never judges a fact. The board scores
+  every rubric each pass after the judge and before the record, and a
+  `rubric.Keeper` keeps one score a day: `history.Postgres`, or
+  `rubric.Memory` with no history. The `vantage` source reads each
+  rubric's document for the `rubrics` pack's sync rule; the `orrery`
+  source runs the saved queries a `query` measure reads; the Orrery sink
+  writes the four rubric roles, and a scorecard per rubric, only when the
+  estate names them.
 - `internal/gate` is the judge of one change handed in: a platform kit
   change statement made into gate subjects (the change, each effect, each
   unknown part), each effect's proof read from Annals by key before the
@@ -155,6 +170,11 @@ never restate it.
   interfaces pack judges, and compares two for breaking changes.
 
 ## How to change it
+
+- A new way to measure a criterion is a new measure in `internal/rubric`,
+  read from the pass and the verdicts, never a new judge. A rubric file
+  is the estate's; an example ships in `deploy/kubernetes/packs/rubrics/`
+  with its cases, and `trellis test` keeps it passing.
 
 - A new rule is a rule in its pack file plus its three fixtures. A new
   standard is a new pack file, never a new checker. Rules a source brings
