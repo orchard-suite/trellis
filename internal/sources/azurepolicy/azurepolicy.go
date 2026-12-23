@@ -243,10 +243,10 @@ func (s *Source) Collect(ctx context.Context, w *estate.Writer) error {
 }
 
 // Write puts the shaped reading on the estate: each resource's verdicts as
-// one fact on the subject of the settings' kind, and an empty one on every
-// other subject of that kind a source before it brought, which no policy
-// judges, so the rules do not apply to it rather than lacking data. It
-// says how many resources Azure judged.
+// one fact on the subject of the settings' kind, and an empty one as the
+// rest of that kind, for every other subject any source brings, which no
+// policy judges, so the rules do not apply to it rather than lacking data.
+// It says how many resources Azure judged.
 func Write(w *estate.Writer, s Settings, shaped Shaped) int {
 	keys := make([]string, 0, len(shaped.Verdicts))
 	for k := range shaped.Verdicts {
@@ -256,11 +256,7 @@ func Write(w *estate.Writer, s Settings, shaped Shaped) int {
 	for _, key := range keys {
 		_ = w.Subject(s.Kind, key, key[strings.LastIndex(key, "/")+1:]).Set(s.Fact, shaped.Verdicts[key])
 	}
-	for _, sub := range w.Of(s.Kind) {
-		if _, judged := shaped.Verdicts[sub.Key]; !judged {
-			_ = w.Subject(s.Kind, sub.Key, sub.Title).Set(s.Fact, map[string]Verdict{})
-		}
-	}
+	_ = w.Rest(s.Kind, s.Fact, map[string]Verdict{})
 	w.AddWaivers(shaped.Waivers)
 	return len(keys)
 }

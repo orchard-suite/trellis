@@ -153,6 +153,7 @@ tuning:
 	if len(refused) != 0 {
 		t.Fatal(refused)
 	}
+	e.Carry(nil, nil, func(string) time.Duration { return time.Hour })
 	ev := judge.Evaluate(e, set, judge.Options{Stage: pack.Board, Params: judge.Merge(set)})
 	finding := func(rule, subject string) (judge.Finding, bool) {
 		for _, f := range ev.Findings {

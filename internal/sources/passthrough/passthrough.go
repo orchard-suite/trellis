@@ -334,8 +334,8 @@ func (s Settings) rule(id string, r Rule) *pack.Rule {
 }
 
 // Write puts the verdicts on the estate: each resource's as one fact on
-// the subject of the settings' kind, and an empty one on every other
-// subject of that kind a source before it brought, which the engine does
+// the subject of the settings' kind, and an empty one as the rest of that
+// kind, for every other subject any source brings, which the engine does
 // not judge, so the rules do not apply to it rather than lacking data. It
 // adds the waivers and says how many resources the engine judged.
 func Write(w *estate.Writer, s Settings, verdicts Verdicts, waivers []estate.Waiver) int {
@@ -347,11 +347,7 @@ func Write(w *estate.Writer, s Settings, verdicts Verdicts, waivers []estate.Wai
 	for _, key := range keys {
 		_ = w.Subject(s.Kind, key, key[strings.LastIndex(key, "/")+1:]).Set(s.Fact, verdicts[key])
 	}
-	for _, sub := range w.Of(s.Kind) {
-		if _, judged := verdicts[sub.Key]; !judged {
-			_ = w.Subject(s.Kind, sub.Key, sub.Title).Set(s.Fact, map[string]Verdict{})
-		}
-	}
+	_ = w.Rest(s.Kind, s.Fact, map[string]Verdict{})
 	w.AddWaivers(waivers)
 	return len(keys)
 }

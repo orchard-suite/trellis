@@ -41,7 +41,10 @@ never restate it.
   and `internal/sources/all` imports them for the binary. A source
   measures and never judges; a read that fails for one subject is a
   `Miss`, and a whole place that was not read, such as a list a catalog
-  does not have, is a `Gap`, never a failed run. Each subpackage reads one place: `orrery` (the
+  does not have, is a `Gap`, never a failed run. A place read whole, where
+  silence on a subject means nothing to judge, writes a `Rest` for the
+  kind, never a value on each subject it sees so far: the board fills it
+  once every source has written, and not at all when the source fails. Each subpackage reads one place: `orrery` (the
   catalog adapter: subjects, waivers, and the findings sink), `kubernetes`, `signing`, `github`, `definitions`,
   `telemetry` (declarations, the probes, and the store clients), `keyvault`,
   `azure_graph`, `azure_policy` (Azure Policy's rules, verdicts, and

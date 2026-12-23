@@ -442,9 +442,9 @@ What it makes of them:
   passes on `Compliant`, and on `Exempt` when the resource meets the
   policy anyway; fails on `NonCompliant`, and on `Exempt`, where the
   waiver below may cover it; and has no data on anything else Azure says,
-  such as `Error`. A subject of the kind that an earlier source brought and
-  no policy judges is outside every rule, so list `azure_policy` after the
-  catalog source.
+  such as `Error`. A subject of the kind that any source brings, in any
+  order, and no policy judges is outside every rule; when Azure Policy
+  could not be read, every rule has no data on it.
 - **Waivers.** A state never names its exemption, so the source finds it:
   made on the state's assignment, at a scope above the resource (a
   management group the resource is under, or a path that holds it), for
@@ -486,8 +486,9 @@ subscriptions) named is all it needs. Each verdict lands on the subject
 keyed by the resource's lower-case id, the same key `azure_graph` and a
 catalog mapping use, so a finding links to the resource's entity like any
 other; a recommendation on a whole subscription lands on
-`/subscriptions/<id>`. List them after the catalog source: a resource the
-catalog brought that the engine does not judge is outside its rules.
+`/subscriptions/<id>`. A resource any source brings, in any order, that
+the engine does not judge is outside its rules; when the engine could not
+be read, its rules have no data on it.
 
 The three share their settings with each other:
 

@@ -154,6 +154,7 @@ tuning:
 	if len(refused) != 0 {
 		t.Fatal(refused)
 	}
+	e.Carry(nil, nil, func(string) time.Duration { return time.Hour })
 	ev := judge.Evaluate(e, set, judge.Options{Stage: pack.Board, Params: judge.Merge(set)})
 	finding := func(rule, subject string) (judge.Finding, bool) {
 		for _, f := range ev.Findings {
@@ -306,6 +307,7 @@ func TestADeletedResourceHasNoFinding(t *testing.T) {
 		t.Errorf("a type raised only on a deleted resource is a rule: %v", p.Rules)
 	}
 	set, _ := (&pack.Set{}).With([]pack.Brought{{Source: "azure_advisor", Pack: p}})
+	e.Carry(nil, nil, func(string) time.Duration { return time.Hour })
 	ev := judge.Evaluate(e, set, judge.Options{Stage: pack.Board, Params: judge.Merge(set)})
 	if len(ev.Findings) != 1 || ev.Findings[0].Subject != stweb {
 		t.Errorf("only the resource that exists has a finding: %+v", ev.Findings)

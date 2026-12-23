@@ -113,6 +113,15 @@ type Estate struct {
 	WaiversKnown bool
 	// gaps are the places sources could not read this pass.
 	gaps []Gap
+	// rests are the kinds sources read a fact for whole this pass.
+	rests []rest
+}
+
+// rest is a fact a source read for every subject of a kind: a subject it
+// wrote no value for takes value, once every source has written.
+type rest struct {
+	source, kind, fact string
+	value              any
 }
 
 // New is an empty estate at now.
@@ -163,6 +172,23 @@ func (w *Writer) Gap(kind, fact, reason string) {
 		}
 	}
 	w.e.gaps = append(w.e.gaps, Gap{Source: w.source, Kind: kind, Fact: fact, Reason: reason})
+}
+
+// Rest says the source read the fact for every subject of the kind, and
+// a subject it wrote no value for has v: the place it reads says nothing
+// of that subject. The board gives v to each subject of the kind that has
+// no value and no miss for the fact once every source has written, so a
+// subject a later source brings takes it too. A source that fails gives
+// none, so its rules still lack data.
+func (w *Writer) Rest(kind, fact string, v any) error {
+	plain, err := Plain(v)
+	if err != nil {
+		return fmt.Errorf("rest of fact %s on %s: %w", fact, kind, err)
+	}
+	w.e.mu.Lock()
+	defer w.e.mu.Unlock()
+	w.e.rests = append(w.e.rests, rest{source: w.source, kind: kind, fact: fact, value: plain})
+	return nil
 }
 
 // AddWaivers records what a waiver store held, beside what other stores
@@ -345,7 +371,9 @@ func (e *Estate) Gaps() []Gap {
 // a rule that needs them says no data. A subject only a failed source or
 // an unread place brought comes back with its carried facts. A gap is a
 // miss on every subject of its kind that lacks the fact, so a rule that
-// needs it says no data with the gap's reason, never a pass.
+// needs it says no data with the gap's reason, never a pass. Last, a rest
+// fills every subject of its kind that still has no value for its fact,
+// unless its source failed.
 func (e *Estate) Carry(prev *Estate, failed map[string]bool, maxAge func(source string) time.Duration) {
 	gaps := e.Gaps()
 	for _, g := range gaps {
@@ -353,9 +381,36 @@ func (e *Estate) Carry(prev *Estate, failed map[string]bool, maxAge func(source 
 			e.Writer(g.Source).Subject(g.Kind, s.Key, s.Title).Miss(g.Fact, g.Reason)
 		}
 	}
-	if prev == nil {
-		return
+	if prev != nil {
+		e.carry(prev, gaps, failed, maxAge)
 	}
+	e.fillRests(failed)
+}
+
+// fillRests gives each rest's value to every subject of its kind that has
+// no value and no miss for its fact, unless its source failed. It runs
+// after carrying, so a subject only a failed source brought back takes it.
+func (e *Estate) fillRests(failed map[string]bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, r := range e.rests {
+		if failed[r.source] {
+			continue
+		}
+		for _, s := range e.subjects[r.kind] {
+			if _, has := s.Facts[r.fact]; has {
+				continue
+			}
+			if _, missed := s.Missed[r.fact]; missed {
+				continue
+			}
+			s.Facts[r.fact] = Fact{Value: r.value, Source: r.source, ObservedAt: e.Now}
+		}
+	}
+}
+
+// carry is Carry's reading of the pass before.
+func (e *Estate) carry(prev *Estate, gaps []Gap, failed map[string]bool, maxAge func(source string) time.Duration) {
 	gap := map[Gap]bool{}
 	for _, g := range gaps {
 		gap[Gap{Source: g.Source, Kind: g.Kind, Fact: g.Fact}] = true

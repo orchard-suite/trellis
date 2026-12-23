@@ -147,3 +147,45 @@ func TestAGapOnTheFirstPassIsAMissWithNothingToCarry(t *testing.T) {
 		t.Errorf("no earlier pass is needed for the miss: %+v", seen.Missed)
 	}
 }
+
+func TestARestFillsTheKindOnceEverySourceHasWritten(t *testing.T) {
+	then := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	prev := New(then)
+	_ = prev.Writer("scanner").Subject("image", "carried", "carried").Set("scan", map[string]any{})
+
+	now := New(then.Add(time.Hour))
+	_ = now.Writer("catalog").Subject("image", "before", "before").Set("image", map[string]any{})
+	eng := now.Writer("engine")
+	_ = eng.Subject("image", "judged", "judged").Set("verdicts", map[string]any{"r": "pass"})
+	if err := eng.Rest("image", "verdicts", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	_ = now.Writer("registry").Subject("image", "after", "after").Set("image", map[string]any{})
+	now.Writer("registry").Subject("image", "missed", "missed").Miss("verdicts", "the engine could not read it")
+	// The scanner failed; the subject only it brought comes back carried.
+	now.Carry(prev, map[string]bool{"scanner": true}, func(string) time.Duration { return 2 * time.Hour })
+
+	for _, key := range []string{"before", "after", "carried"} {
+		s, _ := now.Find("image", key)
+		f, ok := s.Facts["verdicts"]
+		if v, _ := f.Value.(map[string]any); !ok || len(v) != 0 || f.Source != "engine" || !f.ObservedAt.Equal(now.Now) || f.Carried {
+			t.Errorf("%s takes the rest, as the engine's reading this pass: %+v", key, f)
+		}
+	}
+	if s, _ := now.Find("image", "judged"); len(s.Facts["verdicts"].Value.(map[string]any)) != 1 {
+		t.Errorf("a value the source wrote is never replaced: %+v", s.Facts)
+	}
+	if s, _ := now.Find("image", "missed"); s.Facts["verdicts"].Value != nil || s.Missed["verdicts"].Reason == "" {
+		t.Errorf("a miss stays a miss: %+v", s)
+	}
+}
+
+func TestAFailedSourceGivesNoRest(t *testing.T) {
+	now := New(time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC))
+	_ = now.Writer("engine").Rest("image", "verdicts", map[string]any{})
+	_ = now.Writer("registry").Subject("image", "x", "x").Set("image", map[string]any{})
+	now.Carry(nil, map[string]bool{"engine": true}, func(string) time.Duration { return time.Hour })
+	if s, _ := now.Find("image", "x"); s.Facts["verdicts"].Value != nil {
+		t.Errorf("a source that failed says nothing of the rest, so its rules lack data: %+v", s.Facts)
+	}
+}
