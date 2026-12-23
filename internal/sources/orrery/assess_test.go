@@ -177,3 +177,132 @@ func TestNoRubricRoleNamedWritesNone(t *testing.T) {
 		t.Fatal("rubric roles are written only when named")
 	}
 }
+
+const assessedOps = `
+rubric: ops
+title: Operations
+version: 1
+better: lower
+max: 5
+subject: { kind: organization, key: acme }
+categories:
+  - id: apps
+    title: Apps
+    weight: 5
+    criteria:
+      - id: unseen
+        title: No app goes unseen
+        why: An unseen app is unwatched.
+        points: 5
+        measure: { query: { id: unseen-apps, value: count } }
+        bands: { met: { max: 0 } }
+        action: Retire or reconnect each unseen app.
+        effort: S
+changes:
+  - { version: 1, date: 2026-11-01, what: The first version. }
+`
+
+const assessedWhole = `
+rubric: whole
+title: The whole platform
+version: 1
+better: higher
+max: 100
+subject: { kind: organization, key: acme }
+parts:
+  - { rubric: platform, weight: 60 }
+  - { rubric: ops, weight: 40 }
+changes:
+  - { version: 1, date: 2026-12-01, what: The first version. }
+`
+
+// aggregateSnapshot scores the aggregate whole over platform and ops,
+// with only platform scored on its own when opsScored is false.
+func aggregateSnapshot(t *testing.T, opsScored bool) *board.Snapshot {
+	t.Helper()
+	var all []*rubric.Rubric
+	for _, doc := range []string{assessed, assessedOps, assessedWhole} {
+		r, err := rubric.Parse([]byte(doc), "rubrics/x.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, r)
+	}
+	scored := all
+	if !opsScored {
+		scored = []*rubric.Rubric{all[0], all[2]}
+	}
+	bound, err := rubric.Bind(scored, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	e := estate.New(at)
+	_ = e.Writer("orrery").Subject(rubric.QueryKind, "unseen-apps", "unseen-apps").Set(rubric.QueryFact, map[string]any{"count": 0})
+	ev := judge.Evaluation{At: at, Subjects: []judge.SubjectVerdict{{Kind: "organization", Key: "acme", Ref: &estate.Ref{Blueprint: "org", Key: "acme"}}}}
+	snap := &board.Snapshot{RefreshedAt: at, Evaluation: ev, Rubrics: bound}
+	for _, r := range bound {
+		snap.Scores = append(snap.Scores, rubric.Today(r, rubric.Input{At: at, Estate: e, Evaluation: &ev}, nil))
+	}
+	return snap
+}
+
+func TestTheSinkWritesAnAggregatesPartsAsItsCategories(t *testing.T) {
+	metrics, _ := meter.New()
+	write := Write{Assessment: "plat_assessment", AssessmentCategory: "plat_assessment_category", AssessmentCriterion: "plat_assessment_criterion"}
+	sink, err := NewSink(nil, "https://trellis.test", trellis.Blueprints, write, nil, func() []string { return []string{"org"} }, metrics, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := map[string]map[string]any{}
+	for _, bp := range sink.blueprints {
+		offered[bp["id"].(string)] = bp
+	}
+	if rel := offered["plat_assessment_category"]["relations"].(map[string]any)["part"].(map[string]any); rel["target"] != "plat_assessment" {
+		t.Fatalf("a category links to its part's assessment: %v", rel)
+	}
+	byKey := map[string]Entity{}
+	for _, e := range sink.Assessments(aggregateSnapshot(t, true)) {
+		byKey[e.Blueprint+" "+e.Key] = e
+	}
+	// platform: unseen met (6 of 10), stale unknown: 6 of 10, so 36 of
+	// 60. ops: lower is better and met, so it lost nothing: 40 of 40.
+	a := byKey["plat_assessment whole/organization/acme"]
+	if a.Fields["score"] != 76.0 || a.Fields["evidence"] != 76.0 {
+		t.Fatalf("aggregate %+v", a.Fields)
+	}
+	checks := a.Fields["checks"].(map[string]any)
+	if checks["platform/unseen"] != "pass" || checks["platform/stale"] != "unknown" || checks["ops/unseen"] != "pass" {
+		t.Fatalf("checks %v", checks)
+	}
+	c := byKey["plat_assessment_category whole/organization/acme/platform"]
+	if c.Fields["points"] != 36.0 || c.Fields["max"] != 60.0 || c.Fields["part"] != "platform" || c.Fields["part_score"] != 6.0 || c.Fields["part_max"] != 10.0 || c.Fields["part_version"] != 2 || c.Fields["part_scored"] != true {
+		t.Fatalf("category %+v", c.Fields)
+	}
+	if c.Relations["part"] != "plat_assessment:platform/organization/acme" || c.Relations["assessment"] != "plat_assessment:whole/organization/acme" {
+		t.Fatalf("category relations %v", c.Relations)
+	}
+	k, ok := byKey["plat_assessment_criterion whole/organization/acme/platform/unseen"]
+	if !ok {
+		t.Fatalf("no criterion keyed under its part: %v", byKey)
+	}
+	if k.Fields["criterion"] != "platform/unseen" || k.Fields["part"] != "platform@v2" || k.Fields["points"] != 36.0 || k.Fields["max"] != 36.0 || k.Fields["action"] != "Retire or reconnect each unseen app." || k.Relations["category"] != "plat_assessment_category:whole/organization/acme/platform" {
+		t.Fatalf("criterion %+v", k)
+	}
+
+	// A part not scored on its own has no assessment to link to.
+	byKey = map[string]Entity{}
+	for _, e := range sink.Assessments(aggregateSnapshot(t, false)) {
+		byKey[e.Blueprint+" "+e.Key] = e
+	}
+	o := byKey["plat_assessment_category whole/organization/acme/ops"]
+	if o.Relations["part"] != nil || o.Fields["part_scored"] != false || o.Fields["points"] != 0.0 {
+		t.Fatalf("an unscored part: %+v", o)
+	}
+
+	cards := BuildRubricCards(&RubricCards{}, "plat_assessment", aggregateSnapshot(t, true))
+	rules := cards["trellis_rubric_whole"].Blueprints["plat_assessment"].Rules["Met"]
+	if len(rules) != 3 || rules[0].ID != "platform_unseen" || rules[0].Judged != (Judged{Field: "checks", Check: "platform/unseen"}) {
+		t.Fatalf("the aggregate's scorecard has a rule per part criterion: %+v", rules)
+	}
+}

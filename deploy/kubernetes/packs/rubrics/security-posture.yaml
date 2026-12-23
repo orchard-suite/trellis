@@ -1,0 +1,38 @@
+rubric: security-posture
+title: Security posture
+about: >
+  What Acme's security standard still leaves open, counted against it:
+  lower is better.
+version: 1
+better: lower
+max: 20
+subject: { kind: organization, key: acme }
+owner: { kind: team, key: security }
+document: acme/security-rubric
+categories:
+  - id: supply-chain
+    title: Supply chain
+    weight: 20
+    criteria:
+      - id: images-hardened
+        title: Workloads are hardened
+        why: A workload below the hardened tier runs with a known weakness the standard already names.
+        points: 12
+        measure: { tier: { pack: security, at_least: hardened } }
+        bands:
+          met: { min: 95 }
+          partial: { min: 80, earns: 0.5 }
+        action: Fix every security finding that keeps a subject below the hardened tier.
+        effort: L
+      - id: branches-protected
+        title: Default branches are protected
+        why: An unprotected default branch takes a change nobody reviewed.
+        points: 8
+        measure: { rules: { pack: security, rules: [repo.branch-protection] } }
+        bands:
+          met: { min: 100 }
+          partial: { min: 90, earns: 0.5 }
+        action: Protect the default branch of every repository that lacks it.
+        effort: S
+changes:
+  - { version: 1, date: 2026-12-23, what: The first version. }

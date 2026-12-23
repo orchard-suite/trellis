@@ -1,6 +1,7 @@
 package standard
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,5 +122,94 @@ func TestAKeptEditionKeepsItsRubric(t *testing.T) {
 	}
 	if len(got.Rubrics) != 1 || got.Rubrics[0].Hash != p.Hash {
 		t.Fatalf("restored rubrics %v", got.Rubrics)
+	}
+}
+
+// aggregateFolder is a packs folder holding the example rubrics, the
+// aggregate estate among them, with their cases, and the pin of each.
+func aggregateFolder(t *testing.T) (string, map[string]Pin) {
+	t.Helper()
+	src := filepath.Join("..", "..", "deploy", "kubernetes", "packs", "rubrics")
+	dir := t.TempDir()
+	pins := map[string]Pin{}
+	for _, sub := range []string{"", "testdata"} {
+		if err := os.MkdirAll(filepath.Join(dir, rubric.Dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(filepath.Join(src, sub))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			body, err := os.ReadFile(filepath.Join(src, sub, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, rubric.Dir, sub, e.Name()), body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if sub == "" {
+				r, err := rubric.Parse(body, e.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				pins[r.ID] = Pin{Pack: r.ID, Version: fmt.Sprint(r.Version), Hash: r.Hash, Origin: "estate", On: true}
+			}
+		}
+	}
+	return dir, pins
+}
+
+func TestAnEditionPinningAnAggregatePinsEveryPart(t *testing.T) {
+	dir, pins := aggregateFolder(t)
+	l := lib(t, dir)
+	all := []Pin{pins["platform"], pins["security-posture"], pins["api-design"], pins["estate"]}
+	in, err := l.Install(&Edition{Scope: "estate", Version: 1, Packs: all})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agg *rubric.Rubric
+	for _, r := range in.Rubrics {
+		if r.ID == "estate" {
+			agg = r
+		}
+	}
+	if agg == nil || len(agg.Categories) != 3 || len(agg.Criteria()) != 8 || !agg.Parts[2].Scored() {
+		t.Fatalf("the aggregate is bound to its parts: %+v", agg)
+	}
+
+	// A part switched off is pinned: it reads unknown and earns nothing.
+	off := pins["api-design"]
+	off.On = false
+	in, err = l.Install(&Edition{Scope: "estate", Version: 2, Packs: []Pin{pins["platform"], pins["security-posture"], off, pins["estate"]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range in.Rubrics {
+		if r.ID == "estate" && r.Parts[2].Scored() {
+			t.Fatal("a part switched off is scored")
+		}
+	}
+
+	// A part the edition does not pin refuses it.
+	_, err = l.Install(&Edition{Scope: "estate", Version: 3, Packs: []Pin{pins["platform"], pins["security-posture"], pins["estate"]}})
+	if err == nil || !strings.Contains(err.Error(), "pins aggregate rubric estate and not its part api-design") {
+		t.Fatalf("an aggregate without its part installed: %v", err)
+	}
+}
+
+func TestAnAggregateWhoseCasesFailIsRefused(t *testing.T) {
+	dir, pins := aggregateFolder(t)
+	cases := filepath.Join(dir, rubric.Dir, "testdata", "estate.yaml")
+	body, _ := os.ReadFile(cases)
+	if err := os.WriteFile(cases, []byte(strings.Replace(string(body), "total: 62.5", "total: 60", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := lib(t, dir).Install(&Edition{Scope: "estate", Version: 1, Packs: []Pin{pins["platform"], pins["security-posture"], pins["api-design"], pins["estate"]}})
+	if err == nil || !strings.Contains(err.Error(), "gives a total of 60, and the aggregate weighs it 62.5") {
+		t.Fatalf("an aggregate whose case fails installed: %v", err)
 	}
 }

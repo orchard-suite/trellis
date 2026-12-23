@@ -59,15 +59,22 @@ func estatePacks(ctx context.Context, cfg *config.Config, extra string, count st
 		if trial != nil {
 			set.Add(trial)
 		}
-		rubrics, cases, err := lib.Rubrics()
+		all, cases, err := lib.Rubrics()
 		if err != nil {
 			return nil, err
 		}
-		if rubrics, err = scored(rubrics, cfg.Packs.Rubrics); err != nil {
+		rubrics, err := scored(all, cfg.Packs.Rubrics)
+		if err != nil {
 			return nil, err
 		}
-		problems := rubric.Test(rubrics, cases)
+		// An aggregate's parts come from the folder; a part the run does
+		// not score reads unknown.
+		if rubrics, err = rubric.Bind(rubrics, all); err != nil {
+			return nil, fmt.Errorf("rubrics refused: %w", err)
+		}
+		var problems []string
 		for _, r := range rubrics {
+			problems = append(problems, rubric.Check(r, cases[r.ID])...)
 			problems = append(problems, rubric.Refer(r, set)...)
 		}
 		if len(problems) > 0 {

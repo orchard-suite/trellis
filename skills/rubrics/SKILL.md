@@ -1,6 +1,6 @@
 ---
 name: rubrics
-description: Write, change, pin, publish, and read an estate's rubric in trellis, the one weighted daily score of how well the estate meets its own written standard. Use when asked for a score, a scorecard, a maturity or readiness rating, or a grade of the platform against its standard; when writing or changing a rubric file, its criteria, weights, bands, or cases; when an edition should pin a rubric; when a rubric's document is out of date (the rubrics pack's rubric.document finding); or when asked what moved in the score, why, or what to do next.
+description: Write, change, pin, publish, and read an estate's rubric in trellis, the one weighted daily score of how well the estate meets its own written standard, and an aggregate rubric that scores the whole platform from other rubrics' scores. Use when asked for a score, a scorecard, a maturity or readiness rating, or a grade of the platform against its standard; when writing or changing a rubric file, its criteria, weights, bands, or cases; when splitting a rubric into one per pillar, or weighing several rubrics into one score; when an edition should pin a rubric; when a rubric's document is out of date (the rubrics pack's rubric.document finding); or when asked what moved in the score, why, or what to do next.
 ---
 
 # Rubrics
@@ -13,7 +13,7 @@ diff with the cause of each move, and the ranked actions with what-ifs.
 
 trellis's `README.md` is the reference: its section Rubrics holds the
 format with a full example, the four measures, the cases, the pin, the
-diff's causes, the sink's four roles, and the API. Read the part you need
+diff's causes, the sink's four roles, the API, and aggregates. Read the part you need
 there; this skill is how to work with one.
 
 ## Before you write one
@@ -65,6 +65,64 @@ Lines it prints as `left to install` are not problems: an edition's
 lines and a source's pack are known only to an install, which holds the
 rubric to them.
 
+## An aggregate: one score from several rubrics
+
+When an estate scores each pillar (identity, network, data, and so on)
+with a rubric of its own, one aggregate rubric scores the whole platform
+from theirs. It names `parts` in place of `categories`:
+
+```yaml
+rubric: estate
+title: The whole platform
+version: 1
+better: higher
+max: 100                     # the parts' weights add up to it
+subject: { kind: organization, key: acme }
+document: acme/estate-rubric
+parts:
+  - { rubric: platform, weight: 50, about: Why it weighs what it does. }
+  - { rubric: security-posture, weight: 30 }   # lower is better: flipped
+  - { rubric: api-design, weight: 20 }
+changes:
+  - { version: 1, date: 2026-12-23, what: The first version. }
+```
+
+- A part earns its weight times its score over its max, in proportion,
+  never banded: 63 of 100 at weight 50 earns 31.5. A part whose `better`
+  is lower earns its weight times the share of its max it did not lose,
+  so parts of both ways mix.
+- A part that is not scored (switched off, or not in `packs.rubrics`) is
+  unknown: it earns nothing, and the evidence is the parts' evidence,
+  weighed by their weights.
+- Its categories are its parts; its criteria are the parts' criteria,
+  named `part/criterion`, with their points scaled in. Its diff is the
+  parts' moves, by the same causes; a new version of a part, or a new
+  weight, is a `rubric` move. Its actions are the parts' actions, ranked
+  across every part.
+- Every part must be a rubric in the same folder, and parts never come
+  back to the aggregate. Its cases are parts' totals and the total each
+  gives, never criteria:
+
+```yaml
+# rubrics/testdata/estate.yaml
+cases:
+  - name: every part at its best
+    parts: { platform: 100, security-posture: 0, api-design: 10 }
+    total: 100
+  - name: api design not scored          # a part left out is not scored
+    parts: { platform: 80, security-posture: 20 }
+    total: 40
+    evidence: 80
+```
+
+- An edition that pins the aggregate pins every part too, on or off; an
+  install refuses it otherwise. A part pinned off reads unknown.
+- `trellis rubric render` of an aggregate writes `index.md` (how it is
+  scored, each part with its weight and a link to the part's document)
+  and `changes.md`. Render and publish each part's own document too.
+- Change a part and the aggregate's file stays the same: re-pin the part
+  only. Change a weight and raise the aggregate's version.
+
 ## Changing it
 
 Raise `version` by one and add its change-log entry, newest first. Any
@@ -114,6 +172,10 @@ generated, and the next render replaces them.
   session port or with a caller's token on the machine door.
 - In the catalog, the assessment, its categories, and its criteria, when
   the estate's sink names those roles, and the rubric's scorecard.
+
+For an aggregate, name the part of each move and action (its
+`category`, and `part`, the part rubric's version), and give a part's
+own score from its category's `part`.
 
 When you say what moved, give each move's cause: `estate` (subjects now
 fail or no longer do; name them), `evidence` (only what could be read

@@ -1,0 +1,9 @@
+criteria:
+  images-hardened:
+    fail: { pass: 7, fail: 3 }
+    pass: { pass: 20 }
+    nodata: {}
+  branches-protected:
+    fail: { pass: 8, fail: 2 }
+    pass: { pass: 10 }
+    nodata: {}

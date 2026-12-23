@@ -1,0 +1,5 @@
+criteria:
+  apis-shaped:
+    fail: { pass: 1, fail: 3 }
+    pass: { pass: 10 }
+    nodata: {}

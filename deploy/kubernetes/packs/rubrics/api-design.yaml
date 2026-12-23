@@ -1,0 +1,25 @@
+rubric: api-design
+title: API design
+about: How well Acme's interfaces are defined and shaped.
+version: 1
+better: higher
+max: 10
+subject: { kind: organization, key: acme }
+owner: { kind: team, key: platform }
+categories:
+  - id: interfaces
+    title: Interfaces
+    weight: 10
+    criteria:
+      - id: apis-shaped
+        title: Interfaces are shaped
+        why: A caller builds against the definition; one that is not shaped breaks callers by surprise.
+        points: 10
+        measure: { tier: { pack: interfaces, at_least: shaped } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 60, earns: 0.5 }
+        action: Version, secure, and describe every interface below the shaped tier.
+        effort: M
+changes:
+  - { version: 1, date: 2026-12-23, what: The first version. }

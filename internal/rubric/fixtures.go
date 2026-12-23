@@ -16,10 +16,24 @@ import (
 // criterion a failing, a passing, and a no-data reading. A reading is the
 // counts a share measures (pass, fail, unknown) or the number a query
 // gives (value); an empty one is a measure no source could read.
+//
+// An aggregate's cases are its parts' totals instead, each with the total
+// and evidence the aggregate must give from them.
 type Fixtures struct {
 	Source   string                       `yaml:"-"`
 	Rubric   string                       `yaml:"rubric"`
 	Criteria map[string]map[string]Sample `yaml:"criteria"`
+	Cases    []Case                       `yaml:"cases"`
+}
+
+// Case is one case of an aggregate: each part's total, in the part's own
+// points and way, and what the aggregate must give. A part the case leaves
+// out is not scored.
+type Case struct {
+	Name     string             `yaml:"name"`
+	Parts    map[string]float64 `yaml:"parts"`
+	Total    float64            `yaml:"total"`
+	Evidence *float64           `yaml:"evidence"`
 }
 
 // Sample is one case's reading.
@@ -91,8 +105,14 @@ func (s Sample) reading() Reading {
 // every problem; none means the rubric may be installed.
 func Check(r *Rubric, f *Fixtures) []string {
 	var problems []string
+	if r.Aggregate() {
+		return checkCases(r, f)
+	}
 	if f == nil {
 		return []string{fmt.Sprintf("rubric %s has no fixtures: a testdata/%s.yaml beside it with a failing, a passing, and a no-data case for every criterion", r.ID, r.ID)}
+	}
+	if len(f.Cases) > 0 {
+		problems = append(problems, fmt.Sprintf("%s: the fixtures have cases, which only an aggregate has; a rubric of categories has criteria", r.ID))
 	}
 	for _, c := range r.Criteria() {
 		got := f.Criteria[c.ID]
@@ -126,6 +146,66 @@ func Check(r *Rubric, f *Fixtures) []string {
 	sort.Strings(extra)
 	for _, id := range extra {
 		problems = append(problems, fmt.Sprintf("%s: the fixtures name criterion %s, which the rubric does not have", r.ID, id))
+	}
+	return problems
+}
+
+// checkCases holds a bound aggregate to its cases: at least one, every
+// part named by one, each total within its part's points, and the total
+// and evidence each gives are the aggregate's, weighed as a score is.
+func checkCases(r *Rubric, f *Fixtures) []string {
+	if f == nil || len(f.Cases) == 0 {
+		return []string{fmt.Sprintf("aggregate %s has no cases: a testdata/%s.yaml beside it with cases of its parts' totals and the total each gives", r.ID, r.ID)}
+	}
+	var problems []string
+	if len(f.Criteria) > 0 {
+		problems = append(problems, fmt.Sprintf("%s: the fixtures name criteria, and an aggregate's cases are its parts' totals", r.ID))
+	}
+	parts := map[string]*Part{}
+	for _, p := range r.Parts {
+		parts[p.Rubric] = p
+	}
+	named := map[string]bool{}
+	for i, c := range f.Cases {
+		name := c.Name
+		if name == "" {
+			name = fmt.Sprintf("case %d", i+1)
+		}
+		ok := true
+		ids := make([]string, 0, len(c.Parts))
+		for id := range c.Parts {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			p, has := parts[id]
+			switch {
+			case !has:
+				problems = append(problems, fmt.Sprintf("%s: %s names part %s, which the aggregate does not have", r.ID, name, id))
+				ok = false
+			case p.of == nil:
+				ok = false
+			case c.Parts[id] < 0 || c.Parts[id] > p.of.Max:
+				problems = append(problems, fmt.Sprintf("%s: %s gives part %s a total of %g, outside 0 to its max, %g", r.ID, name, id, c.Parts[id], p.of.Max))
+				ok = false
+			}
+			named[id] = true
+		}
+		if !ok {
+			continue
+		}
+		total, evidence := Weigh(r, c.Parts)
+		if !same(total, c.Total) {
+			problems = append(problems, fmt.Sprintf("%s: %s gives a total of %g, and the aggregate weighs it %g", r.ID, name, c.Total, total))
+		}
+		if c.Evidence != nil && !same(evidence, *c.Evidence) {
+			problems = append(problems, fmt.Sprintf("%s: %s gives evidence of %g, and the aggregate weighs it %g", r.ID, name, *c.Evidence, evidence))
+		}
+	}
+	for _, p := range r.Parts {
+		if !named[p.Rubric] {
+			problems = append(problems, fmt.Sprintf("%s: no case names part %s", r.ID, p.Rubric))
+		}
 	}
 	return problems
 }

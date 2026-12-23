@@ -54,10 +54,17 @@ func Load(fsys fs.FS, dir, under string) ([]*Rubric, map[string]*Fixtures, error
 	return out, fx, nil
 }
 
-// Test holds every rubric to its fixtures, and names every problem.
+// Test holds every rubric to its fixtures, and names every problem. The
+// rubrics are a folder's: each aggregate is bound to its parts among them,
+// all scored, so a part the folder lacks, or parts that come back, are
+// problems too.
 func Test(rubrics []*Rubric, fx map[string]*Fixtures) []string {
+	bound, err := Bind(rubrics, rubrics)
+	if err != nil {
+		return strings.Split(err.Error(), "\n")
+	}
 	var problems []string
-	for _, r := range rubrics {
+	for _, r := range bound {
 		problems = append(problems, Check(r, fx[r.ID])...)
 	}
 	return problems

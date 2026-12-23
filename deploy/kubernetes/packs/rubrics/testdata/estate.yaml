@@ -1,0 +1,16 @@
+# The aggregate's cases: each part's total, in the part's own points and
+# way, and the total and evidence the aggregate gives. A part left out is
+# not scored and earns nothing.
+cases:
+  - name: every part at its best
+    parts: { platform: 100, security-posture: 0, api-design: 10 }
+    total: 100
+    evidence: 100
+  - name: platform at 63, six points of security open, interfaces half shaped
+    parts: { platform: 63, security-posture: 6, api-design: 5 }
+    total: 62.5                       # 50 x 63/100 + 30 x 14/20 + 20 x 5/10
+    evidence: 100
+  - name: api design not scored
+    parts: { platform: 80, security-posture: 20 }
+    total: 40
+    evidence: 80

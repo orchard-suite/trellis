@@ -11,8 +11,13 @@ import (
 // pack, rule, scope, tier, and set of lines it names exists, so a name
 // written wrong refuses the rubric instead of reading unknown every pass.
 // A pack a source brings is known only when it is brought: a measure on
-// one is held to it then, and reads unknown until it is.
+// one is held to it then, and reads unknown until it is. An aggregate
+// names no measure of its own: each part in force is held to the set as
+// its own rubric, and a part that is not reads unknown.
 func Refer(r *Rubric, set *pack.Set) []string {
+	if r.Aggregate() {
+		return nil
+	}
 	var problems []string
 	bad := func(c *Criterion, format string, a ...any) {
 		problems = append(problems, fmt.Sprintf("%s: criterion %s: %s", r.ID, c.ID, fmt.Sprintf(format, a...)))

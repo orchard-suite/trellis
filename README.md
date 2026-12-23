@@ -1445,7 +1445,9 @@ nothing again: categories of criteria, each worth points, each with one
 measure, bands that make the measure met, partial, or missing, the one
 action that meets it, and that action's effort. trellis scores every
 rubric the board holds on every pass, keeps one score a day, says what
-moved since the day before and why, and ranks what to do next.
+moved since the day before and why, and ranks what to do next. An
+[aggregate](#aggregates) scores the whole platform from other rubrics'
+scores, each weighted.
 
 ### The file
 
@@ -1725,11 +1727,15 @@ assessment that leaves leaves the hub. The blueprints are in
   on the same time line. It links to its subject, its owner, and its
   rubric version.
 - **assessment_category**, keyed `<assessment>/<category>`: `points`,
-  `max`, `evidence`, `worst`, and its own history and trend.
-- **assessment_criterion**, keyed `<assessment>/<category>/<criterion>`:
+  `max`, `evidence`, `worst`, and its own history and trend. An
+  aggregate's category is a part: it adds `part`, `part_version`,
+  `part_score`, `part_max`, and `part_scored`, and links to the part's own
+  assessment through `part` when the pass scored the part on its own.
+- **assessment_criterion**, keyed `<assessment>/<category>/<criterion>`
+  (`<assessment>/<part>/<criterion>` for an aggregate's):
   `state`, `points`, `max`, `lost`, `gain`, `evidence`, `measure` and
   `unit` (none when unknown, with `reason`), `action`, `effort`, `refs`,
-  `rule`, and `findings`.
+  `rule`, `findings`, and, for an aggregate's, `part`.
 - **rubric**, keyed `<rubric>@v<version>`: one per entry of the change log,
   with `changed`, `released`, `record`, `document`, and `current`; only
   the current version carries its `hash`.
@@ -1799,6 +1805,126 @@ The board's Scores view shows each rubric: its score, evidence, weakest
 category, and actions to do; each category; what moved since the day
 before; the ranked actions with their what-ifs; and the top five. `trellis
 once` prints each rubric's total, each criterion, and each action.
+
+### Aggregates
+
+An estate that scores each pillar with a rubric of its own (identity,
+infrastructure, network, data, observability), each versioned, documented,
+owned, and scored on its own, scores the whole platform with one more: an
+aggregate, whose `parts` are other rubrics, each worth a weight, in place
+of categories. This one is
+[`deploy/kubernetes/packs/rubrics/estate.yaml`](deploy/kubernetes/packs/rubrics/estate.yaml),
+over the platform rubric above and two more beside it:
+
+```yaml
+rubric: estate
+title: The whole platform
+about: >
+  One score of Acme's platform, weighed from each pillar's own rubric.
+version: 1
+better: higher
+max: 100                              # the parts' weights add up to it
+subject: { kind: organization, key: acme }
+owner: { kind: team, key: platform }
+document: acme/estate-rubric
+parts:                                # in place of categories: each part is another rubric
+  - rubric: platform                  # a rubric's id, in the same rubrics/ folder
+    weight: 50                        # above 0
+    about: The build is half of what the platform is.   # optional
+  - rubric: security-posture          # lower is better: it earns what it did not lose
+    weight: 30
+  - rubric: api-design
+    weight: 20
+changes:
+  - { version: 1, date: 2026-12-23, what: "The first version: platform 50, security posture 30, API design 20." }
+```
+
+A rubric names `categories` or `parts`, never both. A part names itself,
+twice, or with no weight, and weights that miss `max`, refuse the file.
+
+**How a part earns its weight.** A part earns its weight times its score
+over its max, in proportion, never banded: `platform` at 63 of 100 earns
+31.5 of its 50. A part whose `better` is `lower` is flipped, never
+refused: it earns its weight times the share of its max it did not lose,
+so `security-posture` at 6 of 20 earns 30 × 14/20 = 21. An aggregate
+whose own `better` is `lower` counts against it what each part did not
+earn. The score's evidence is the parts' evidence, weighed by their
+weights. A part that is not scored (pinned `on: false`, or not in
+`packs.rubrics`) is unknown: its criteria read unknown, it earns nothing,
+and its evidence is 0. A part whose criteria no source could read earns
+nothing for them, as in any rubric.
+
+**What it gives.** The aggregate is scored from the same pass by the same
+code: each part is settled as its own rubric from its readings and weighed
+in, so its score never drifts from the parts'. Its categories are its
+parts, each with `points`, `max` (its weight), `evidence`, `worst` (the
+criterion that loses the most), and `part`: the part's `rubric`,
+`version`, `hash`, `better`, `max`, `subject`, its own `total`, and
+`scored`. Its criteria are the parts' criteria, named
+`<part>/<criterion>`, with `part` (`platform@v2`; `outer@v1/inner@v3` when
+parts nest), and their points, max, and lost scaled into the aggregate.
+
+- **The diff** is the parts' moves, each named by its part (`category`
+  and `part`), with the cause the part gives it and its points scaled in.
+  A new version of a part that adds, drops, or measures a criterion
+  another way is a `rubric` move (`security-posture@v2 measures or weighs
+  it another way`); one that leaves a criterion be leaves it be. A new
+  weight of the aggregate's own is a `rubric` move of each criterion of
+  the parts it reweighs (`v2 weighs it another way`), and a part it adds
+  or drops adds or drops each of its criteria.
+- **The actions** are the parts' actions, each with its `part`, its gain
+  and what-if scaled into the aggregate by scoring it again with the
+  criterion met, never by sums by hand, ranked across every part. `top`
+  is the first five together, as in any rubric.
+- **History** keeps one aggregate score a day, as any rubric's, and the
+  API answers it at the same routes in the same shape.
+
+**Its cases** are the parts' totals, never criteria: each case gives some
+parts' totals, in the part's own points and way, and the total the
+aggregate must give; `evidence` is optional. A part a case leaves out is
+not scored. Every part is named by at least one case, and a total outside
+0 to its part's max is a problem:
+
+```yaml
+# rubrics/testdata/estate.yaml
+cases:
+  - name: every part at its best
+    parts: { platform: 100, security-posture: 0, api-design: 10 }
+    total: 100
+    evidence: 100
+  - name: platform at 63, six points of security open, interfaces half shaped
+    parts: { platform: 63, security-posture: 6, api-design: 5 }
+    total: 62.5                       # 50 x 63/100 + 30 x 14/20 + 20 x 5/10
+    evidence: 100
+  - name: api design not scored
+    parts: { platform: 80, security-posture: 20 }
+    total: 40
+    evidence: 80
+```
+
+`trellis test` binds each aggregate to its parts in the folder: a part
+the folder does not hold, or parts that come back to the aggregate
+(`estate > infra > estate`), are problems, beside its cases. Parts may
+nest: an aggregate may be a part of another.
+
+**Pinning.** An edition that pins the aggregate pins every part, on or
+off, each by its own version and hash; an install refuses an edition that
+does not. A part pinned off reads unknown. Changing a part re-pins only
+the part; changing a weight is a new version of the aggregate, pinned
+again.
+
+**Its document.** `trellis rubric render` of an aggregate reads its parts
+from the folder beside its file and writes two pages: `index.md`, how it
+is scored and a table of its parts, each with its weight, its max, its
+way, and a link to the part's own document (`/w/<workspace>/<document>`,
+on the hub the page is read on), and `changes.md`, the change log. Both
+carry the marker, so the `rubric.document` rule holds the aggregate's
+document to its version as it does any rubric's.
+
+**In the catalog** the aggregate is one more assessment: a category per
+part, linked to the part's own assessment, and the parts' criteria, scaled
+in, under it, so its own scorecard has a rule per part criterion, each
+reading `checks["<part>/<criterion>"]`.
 
 ## Its own telemetry
 

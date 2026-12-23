@@ -107,6 +107,13 @@ never restate it.
   source runs the saved queries a `query` measure reads; the Orrery sink
   writes the four rubric roles, and a scorecard per rubric, only when the
   estate names them.
+  An aggregate (ORC-4028) names other rubrics as `parts` in place of
+  categories; `Bind` gives it a category per part, holding the part's
+  criteria as `part/criterion`, from the folder's rubrics, with a part
+  not in force read as unknown. Every path that scores, tests, renders,
+  or installs rubrics binds them first, and `Settle` settles each part as
+  its own rubric and weighs its total in, so the diff, the actions, and
+  the sinks need nothing of their own for it.
 - `internal/gate` is the judge of one change handed in: a platform kit
   change statement made into gate subjects (the change, each effect, each
   unknown part), each effect's proof read from Annals by key before the

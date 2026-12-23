@@ -62,6 +62,24 @@ type CategoryScore struct {
 	Evidence float64 `json:"evidence"`
 	// Worst is the criterion that loses the most.
 	Worst string `json:"worst"`
+	// Part is set on an aggregate's category: the rubric it scores and
+	// its own score.
+	Part *PartScore `json:"part,omitempty"`
+}
+
+// PartScore is the rubric an aggregate's category scores, as it was
+// scored: its version, its way, its max, and its own total.
+type PartScore struct {
+	Rubric  string  `json:"rubric"`
+	Version int     `json:"version"`
+	Hash    string  `json:"hash"`
+	Better  Better  `json:"better"`
+	Max     float64 `json:"max"`
+	Subject Ref     `json:"subject"`
+	Total   float64 `json:"total"`
+	// Scored is false when the rubrics in force do not score the part:
+	// its criteria are unknown and it earns nothing.
+	Scored bool `json:"scored"`
 }
 
 // CriterionScore is one criterion's state and the points it holds.
@@ -83,6 +101,9 @@ type CriterionScore struct {
 	// Digest is what the criterion asks, so two versions are compared by
 	// what they measure.
 	Digest string `json:"digest"`
+	// Part is set on an aggregate's criterion: the part rubric it comes
+	// from, as rubric@vN, with the parts between when parts nest.
+	Part string `json:"part,omitempty"`
 }
 
 // Day is a rubric's day: its score, what moved since the day before, and
@@ -115,12 +136,17 @@ func earns(c *Criterion, r Reading) (State, float64) {
 // Settle scores a rubric from its readings, in its criteria's order. Each
 // criterion named in met is scored as met, whatever it read: that is how
 // a what-if is scored, by the same code as the score itself.
+//
+// An aggregate settles each part as its own rubric and weighs it in.
 func Settle(r *Rubric, readings []Reading, at time.Time, met ...string) Score {
+	if r.Aggregate() {
+		return settleParts(r, readings, at, met)
+	}
 	forced := map[string]bool{}
 	for _, id := range met {
 		forced[id] = true
 	}
-	s := Score{Rubric: r.ID, Title: r.Title, Version: r.Version, Hash: r.Hash, Better: r.Better, Max: r.Max, Subject: r.Subject, At: at.UTC(), Day: at.UTC().Format(time.DateOnly), Categories: []CategoryScore{}, Criteria: []CriterionScore{}}
+	s := header(r, at)
 	i := 0
 	known := 0.0
 	for _, cat := range r.Categories {
@@ -163,20 +189,28 @@ func Settle(r *Rubric, readings []Reading, at time.Time, met ...string) Score {
 		s.Categories = append(s.Categories, cs)
 	}
 	s.Evidence = round(known * 100 / r.Max)
-	// The weakest category is the one with the least of its weight earned:
-	// the lowest share of points, or, when lower is better, the highest.
-	weakest, worstShare := "", math.Inf(1)
-	for _, c := range s.Categories {
+	s.Weakest = weakest(s.Categories, r.Better)
+	return s
+}
+
+func header(r *Rubric, at time.Time) Score {
+	return Score{Rubric: r.ID, Title: r.Title, Version: r.Version, Hash: r.Hash, Better: r.Better, Max: r.Max, Subject: r.Subject, At: at.UTC(), Day: at.UTC().Format(time.DateOnly), Categories: []CategoryScore{}, Criteria: []CriterionScore{}}
+}
+
+// weakest is the category with the least of its weight earned: the lowest
+// share of points, or, when lower is better, the highest.
+func weakest(cats []CategoryScore, b Better) string {
+	out, worstShare := "", math.Inf(1)
+	for _, c := range cats {
 		earned := c.Points / c.Max
-		if r.Better == Lower {
+		if b == Lower {
 			earned = 1 - earned
 		}
 		if earned < worstShare {
-			weakest, worstShare = c.ID, earned
+			out, worstShare = c.ID, earned
 		}
 	}
-	s.Weakest = weakest
-	return s
+	return out
 }
 
 // Scored scores a rubric over one pass.
@@ -205,15 +239,17 @@ type Actions struct {
 
 // Action is one criterion not met and the one sentence that meets it.
 type Action struct {
-	Criterion string   `json:"criterion"`
-	Category  string   `json:"category"`
-	Title     string   `json:"title"`
-	State     State    `json:"state"`
-	Action    string   `json:"action"`
-	Effort    Effort   `json:"effort"`
-	Refs      []string `json:"refs,omitempty"`
-	Rules     []string `json:"rules,omitempty"`
-	Findings  int      `json:"findings"`
+	Criterion string `json:"criterion"`
+	Category  string `json:"category"`
+	// Part is the part rubric an aggregate's action comes from.
+	Part     string   `json:"part,omitempty"`
+	Title    string   `json:"title"`
+	State    State    `json:"state"`
+	Action   string   `json:"action"`
+	Effort   Effort   `json:"effort"`
+	Refs     []string `json:"refs,omitempty"`
+	Rules    []string `json:"rules,omitempty"`
+	Findings int      `json:"findings"`
 	// Gain is the points it wins back; WhatIf is the total scored again
 	// with it met.
 	Gain   float64 `json:"gain"`
@@ -241,7 +277,7 @@ func Rank(r *Rubric, readings []Reading, s Score) Actions {
 		}
 		what := Settle(r, readings, s.At, c.ID)
 		rd := readings[i]
-		out.Actions = append(out.Actions, Action{Criterion: c.ID, Category: c.Category, Title: c.Title, State: s.Criteria[i].State, Action: c.Action, Effort: c.Effort, Refs: c.Refs, Rules: rd.Rules, Findings: rd.Findings, Gain: gain(r.Better, s.Total, what.Total), WhatIf: what.Total})
+		out.Actions = append(out.Actions, Action{Criterion: c.ID, Category: c.Category, Part: s.Criteria[i].Part, Title: c.Title, State: s.Criteria[i].State, Action: c.Action, Effort: c.Effort, Refs: c.Refs, Rules: rd.Rules, Findings: rd.Findings, Gain: gain(r.Better, s.Total, what.Total), WhatIf: what.Total})
 	}
 	sort.SliceStable(out.Actions, func(i, j int) bool {
 		a, b := out.Actions[i], out.Actions[j]

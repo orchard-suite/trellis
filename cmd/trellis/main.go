@@ -50,11 +50,14 @@ const usage = `trellis: one judge over an estate's standards.
   trellis test  [-packs-dir dir] [-fixtures file]
         holds an estate's packs to their fixtures: a failing, a passing,
         and a no-data case for every rule; and its rubrics, in
-        rubrics/, to theirs, for every criterion
+        rubrics/, to theirs, for every criterion, and each aggregate to
+        its cases of its parts' totals
   trellis rubric render [-out dir] rubric.yaml
         writes the rubric's document as Markdown pages: how scoring works,
         a page per category, and the change log, each marked with the
-        rubric's id and version for the rubrics pack to read
+        rubric's id and version for the rubrics pack to read; for an
+        aggregate, how it is scored, each part with a link to its own
+        document, and the change log
   trellis rubric pin rubric.yaml
         the pin an edition of the standard takes for the rubric
   trellis sets  [-json]

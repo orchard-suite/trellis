@@ -68,8 +68,15 @@ func (r Reading) Evidence() float64 {
 }
 
 // Read measures every criterion of the rubric over one pass, in order.
+// An aggregate reads its parts' measures, each as its part reads it.
 func Read(r *Rubric, in Input) []Reading {
-	idx := newIndex(in)
+	return readAll(r, newIndex(in))
+}
+
+func readAll(r *Rubric, idx *index) []Reading {
+	if r.Aggregate() {
+		return readParts(r, idx)
+	}
 	out := make([]Reading, 0, len(r.Criteria()))
 	for _, c := range r.Criteria() {
 		out = append(out, idx.read(c.Measure))

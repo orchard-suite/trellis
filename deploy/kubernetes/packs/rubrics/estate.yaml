@@ -1,0 +1,20 @@
+rubric: estate
+title: The whole platform
+about: >
+  One score of Acme's platform, weighed from each pillar's own rubric.
+version: 1
+better: higher
+max: 100                              # the parts' weights add up to it
+subject: { kind: organization, key: acme }
+owner: { kind: team, key: platform }
+document: acme/estate-rubric
+parts:                                # in place of categories: each part is another rubric
+  - rubric: platform
+    weight: 50
+    about: The build is half of what the platform is.
+  - rubric: security-posture          # lower is better: it earns what it did not lose
+    weight: 30
+  - rubric: api-design
+    weight: 20
+changes:
+  - { version: 1, date: 2026-12-23, what: "The first version: platform 50, security posture 30, API design 20." }

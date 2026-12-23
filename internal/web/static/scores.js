@@ -37,7 +37,8 @@ function moves(d) {
   return el('ul', 'd-list score-moves', diff.moves.map((m) => {
     const names = [...(m.worse || []).map((t) => 'now fails: ' + t.key), ...(m.better || []).map((t) => 'now passes: ' + t.key), ...(m.unread || []).map((t) => 'unread: ' + t.key), ...(m.read || []).map((t) => 'read again: ' + t.key)];
     const li = el('li', '', [
-      el('div', 'sm-head', [el('b', '', m.title), el('span', 'tag', CAUSE_WORDS[m.cause] || m.cause), el('span', 'mono ' + (m.change < 0 ? 'down' : 'up'), signed(m.change))]),
+      // An aggregate's move names the part it comes from.
+      el('div', 'sm-head', [el('b', '', m.title), ...(m.part ? [el('span', 'tag', m.category)] : []), el('span', 'tag', CAUSE_WORDS[m.cause] || m.cause), el('span', 'mono ' + (m.change < 0 ? 'down' : 'up'), signed(m.change))]),
       el('p', 'faint', m.why),
     ]);
     if (names.length) li.dataset.tip = names.slice(0, 12).join('; ') + (names.length > 12 ? '; and ' + (names.length - 12) + ' more' : '');
@@ -51,7 +52,7 @@ function actions(d) {
   const rows = [el('div', 'tr th', [el('span', '', 'Do'), el('span', '', 'State'), el('span', '', 'Effort'), el('span', 'r', 'Gain'), el('span', 'r', 'Score after')])];
   a.actions.forEach((x) => {
     const row = el('div', 'tr', [
-      el('div', 'r-name', [el('b', '', x.title), el('span', 'clamp', x.action)]),
+      el('div', 'r-name', [el('b', '', x.part ? x.category + ': ' + x.title : x.title), el('span', 'clamp', x.action)]),
       stateTag(x.state),
       el('span', 'tag', x.effort),
       el('span', 'mono r', signed(x.gain)),

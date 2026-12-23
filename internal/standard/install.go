@@ -164,6 +164,28 @@ func (l *Library) Install(ed *Edition) (*Installed, error) {
 		}
 		out.Rubrics = append(out.Rubrics, r)
 	}
+	// An aggregate's parts are pinned beside it, on or off: one switched
+	// off reads unknown, and one the edition does not pin refuses it.
+	rubricPins := map[string]bool{}
+	for _, p := range pins {
+		if _, isRubric := byID[p.Pack]; isRubric {
+			rubricPins[p.Pack] = true
+		}
+	}
+	for _, p := range pins {
+		r, isRubric := byID[p.Pack]
+		if !isRubric {
+			continue
+		}
+		for _, part := range r.Parts {
+			if !rubricPins[part.Rubric] {
+				return nil, fmt.Errorf("the edition pins aggregate rubric %s and not its part %s: pin every part, on or off", r.ID, part.Rubric)
+			}
+		}
+	}
+	if out.Rubrics, err = rubric.Bind(out.Rubrics, rubrics); err != nil {
+		return nil, fmt.Errorf("the edition's rubrics: %w", err)
+	}
 	pins = packPins
 	pinned := map[string]Pin{}
 	var ids []string

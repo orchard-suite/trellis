@@ -143,3 +143,79 @@ func TestTheRubricRoutesTakeATokenOrASession(t *testing.T) {
 		}
 	}
 }
+
+const serverWhole = `
+rubric: whole
+title: The whole platform
+version: 1
+better: higher
+max: 50
+subject: { kind: organization, key: acme }
+parts:
+  - { rubric: platform, weight: 50 }
+changes:
+  - { version: 1, date: 2026-12-01, what: The first version. }
+`
+
+func TestAnAggregateIsServedAsAnyRubric(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	metrics, _ := meter.New()
+	rel, _ := relay.NewRelay(relay.Config{Service: meter.Service, Version: "test"}, log)
+	var all []*rubric.Rubric
+	for _, doc := range []string{serverRubric, serverWhole} {
+		r, err := rubric.Parse([]byte(doc), "rubrics/x.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, r)
+	}
+	bound, err := rubric.Bind(all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 2
+	set := testPacks(t)
+	src := sources.Named{Name: "orrery", Type: "orrery", Source: unseenSource{&count}, MaxAge: time.Hour}
+	b := board.New([]sources.Named{src}, board.Fixed{Set: set}, judge.Options{Params: judge.Merge(set)}, metrics, log)
+	keep := &rubric.Memory{}
+	b.Score(board.Scoring{Rubrics: func() []*rubric.Rubric { return bound }, Keeper: keep})
+	h := &harness{t: t}
+	srv, err := New(Config{PublicURL: publicURL, Estate: "test", SignIn: door.Config{Roles: []string{"Viewer"}}, Version: "test", Callers: map[string][]byte{"orrery": []byte(orreryToken)}}, b, rel, log, b.Check, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.srv, h.session, h.machine, h.control = srv, srv.Session(), srv.Machine(), srv.Control()
+	// Yesterday none was unseen: the aggregate held all 50.
+	yesterday := rubric.Today(bound[1], rubric.Input{At: time.Now().UTC().AddDate(0, 0, -1), Estate: estate.New(time.Now())}, nil).Score
+	yesterday.Criteria[0].State, yesterday.Criteria[0].Points, yesterday.Criteria[0].Lost, yesterday.Total = rubric.Met, 50, 0, 50
+	_ = keep.Keep(context.Background(), yesterday)
+	b.Refresh(context.Background())
+
+	var day RubricDay
+	rec := machineGet(h, "/v1/rubrics/whole")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &day); err != nil {
+		t.Fatal(err)
+	}
+	c := day.Score.Categories[0]
+	if day.Score.Total != 0 || c.ID != "platform" || c.Title != "Platform build" || c.Max != 50 || c.Worst != "platform/unseen" || c.Part == nil || c.Part.Version != 1 {
+		t.Fatalf("score %+v", day.Score)
+	}
+	if len(day.Diff.Moves) != 1 || day.Diff.Moves[0].Criterion != "platform/unseen" || day.Diff.Moves[0].Change != -50 || day.Diff.Moves[0].Cause != rubric.ByEstate {
+		t.Fatalf("diff %+v", day.Diff)
+	}
+	if len(day.Actions.Actions) != 1 || day.Actions.Actions[0].WhatIf != 50 || day.Actions.Actions[0].Part != "platform@v1" {
+		t.Fatalf("actions %+v", day.Actions)
+	}
+	if len(day.History.Scores) != 2 {
+		t.Fatalf("history %+v", day.History)
+	}
+	for path, want := range map[string]string{"/v1/rubrics/whole/score": `"part":{"rubric":"platform"`, "/v1/rubrics/whole/diff": `"criterion":"platform/unseen"`, "/v1/rubrics/whole/actions": `"what_if":50`, "/v1/rubrics/whole/history?days=2": `"days":2`} {
+		rec := machineGet(h, path)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}

@@ -55,7 +55,21 @@ func (s *Sink) writesRubrics() bool {
 
 // AssessmentKey is the key of a score's assessment: rubric/kind/subject.
 func AssessmentKey(sc rubric.Score) string {
-	return sc.Rubric + "/" + sc.Subject.Kind + "/" + sc.Subject.Key
+	return assessmentKey(sc.Rubric, sc.Subject)
+}
+
+func assessmentKey(id string, subject rubric.Ref) string {
+	return id + "/" + subject.Kind + "/" + subject.Key
+}
+
+// criterionKey is a criterion's key under its assessment: the category
+// and the criterion's id, or, for an aggregate's criterion, whose id
+// already starts with its part, the id alone.
+func criterionKey(key string, c rubric.CriterionScore) string {
+	if c.Part != "" {
+		return key + "/" + c.ID
+	}
+	return key + "/" + c.Category + "/" + c.ID
 }
 
 // Assessments are each score of the pass as the catalog holds it: the
@@ -71,6 +85,10 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 	rubrics := map[string]*rubric.Rubric{}
 	for _, r := range snap.Rubrics {
 		rubrics[r.ID] = r
+	}
+	scoredNow := map[string]bool{}
+	for _, d := range snap.Scores {
+		scoredNow[d.Score.Rubric] = true
 	}
 	var out []Entity
 	for _, d := range snap.Scores {
@@ -116,13 +134,22 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 		if bp := s.names[roleCategory]; bp != "" {
 			for _, c := range sc.Categories {
 				rels := map[string]any{}
-				if a := s.names[roleAssessment]; a != "" {
-					rels["assessment"] = a + ":" + key
-				}
-				out = append(out, Entity{Blueprint: bp, Key: key + "/" + c.ID, Title: sc.Title + ": " + c.Title, Relations: rels, Fields: map[string]any{
+				fields := map[string]any{
 					"rubric": sc.Rubric, "category": c.ID, "points": c.Points, "max": c.Max, "evidence": c.Evidence, "worst": c.Worst,
 					"board": link + "&category=" + url.QueryEscape(c.ID),
-				}})
+				}
+				if a := s.names[roleAssessment]; a != "" {
+					rels["assessment"] = a + ":" + key
+					// An aggregate's category is a part: it links to the
+					// part's own assessment when this pass wrote one.
+					if p := c.Part; p != nil && p.Scored && scoredNow[p.Rubric] {
+						rels["part"] = a + ":" + assessmentKey(p.Rubric, p.Subject)
+					}
+				}
+				if p := c.Part; p != nil {
+					fields["part"], fields["part_version"], fields["part_score"], fields["part_max"], fields["part_scored"] = p.Rubric, p.Version, p.Total, p.Max, p.Scored
+				}
+				out = append(out, Entity{Blueprint: bp, Key: key + "/" + c.ID, Title: sc.Title + ": " + c.Title, Relations: rels, Fields: fields})
 			}
 		}
 		if bp := s.names[roleCriterion]; bp != "" {
@@ -146,6 +173,9 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 				if c.Reading.Reason != "" {
 					fields["reason"] = c.Reading.Reason
 				}
+				if c.Part != "" {
+					fields["part"] = c.Part
+				}
 				if r != nil {
 					if k, ok := r.Criterion(c.ID); ok {
 						fields["action"], fields["effort"] = strings.TrimSpace(k.Action), string(k.Effort)
@@ -163,7 +193,7 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 				if a := s.names[roleAssessment]; a != "" {
 					rels["assessment"] = a + ":" + key
 				}
-				out = append(out, Entity{Blueprint: bp, Key: key + "/" + c.Category + "/" + c.ID, Title: sc.Title + ": " + c.Title, Fields: fields, Relations: rels})
+				out = append(out, Entity{Blueprint: bp, Key: criterionKey(key, c), Title: sc.Title + ": " + c.Title, Fields: fields, Relations: rels})
 			}
 		}
 	}

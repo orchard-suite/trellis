@@ -120,3 +120,39 @@ func TestARunWithNoStandardScoresTheRubricsItNames(t *testing.T) {
 		t.Fatalf("scores %d rubrics, want none", len(got))
 	}
 }
+
+// TestAnAggregateRunsOnTheExamplePacks scores the example aggregate with
+// no standard, its parts from the folder: named alone, its parts read
+// unknown; and renders its document with each part's link.
+func TestAnAggregateRunsOnTheExamplePacks(t *testing.T) {
+	dir := filepath.Join("..", "..", "deploy", "kubernetes", "packs")
+	cfg := &config.Config{Packs: config.Packs{Dir: dir, On: []string{"security", "build", "interfaces", "catalog", "example"}, Rubrics: &[]string{"estate"}}}
+	plan, err := estatePacks(t.Context(), cfg, "", nil, nil, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := plan.rubrics()
+	if len(got) != 1 || !got[0].Aggregate() || len(got[0].Categories) != 3 {
+		t.Fatalf("scores %v", got)
+	}
+	for _, p := range got[0].Parts {
+		if p.Scored() {
+			t.Fatalf("part %s is scored, and the run names only the aggregate", p.Rubric)
+		}
+	}
+
+	out := t.TempDir()
+	if err := runRubricRender([]string{"-out", out, filepath.Join(dir, "rubrics", "estate.yaml")}); err != nil {
+		t.Fatal(err)
+	}
+	index, err := os.ReadFile(filepath.Join(out, "index.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(index), "| Platform build (`platform`) | 50 | 100 | higher | [acme/platform-rubric](/w/acme/platform-rubric) |") {
+		t.Fatalf("index:\n%s", index)
+	}
+	if _, err := os.Stat(filepath.Join(out, "changes.md")); err != nil {
+		t.Fatal(err)
+	}
+}

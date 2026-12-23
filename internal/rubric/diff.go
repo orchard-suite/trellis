@@ -36,8 +36,11 @@ type Diff struct {
 type Move struct {
 	Criterion string `json:"criterion"`
 	Category  string `json:"category"`
-	Title     string `json:"title"`
-	Cause     Cause  `json:"cause"`
+	// Part is the part rubric an aggregate's move comes from, as the
+	// score kept today names it.
+	Part  string `json:"part,omitempty"`
+	Title string `json:"title"`
+	Cause Cause  `json:"cause"`
 	// From and To are where it stood; nil when the version added or
 	// dropped it.
 	From *Side `json:"from"`
@@ -69,6 +72,11 @@ func sideOf(c CriterionScore) *Side {
 // another way moved because of the rubric; otherwise it moved because of
 // the estate, or, when what moved is only what could be read, the
 // evidence. Each move names the subjects behind it.
+//
+// An aggregate's criteria are its parts', so its moves are theirs, by the
+// same causes, with their points scaled into it; a new version of a part,
+// or a new weight of the aggregate, measures or weighs them another way,
+// and so moves them because of the rubric.
 func Compare(prev *Score, cur Score) Diff {
 	d := Diff{Rubric: cur.Rubric, To: cur.Day, ToVersion: cur.Version, ToTotal: cur.Total, Moves: []Move{}}
 	if prev == nil {
@@ -81,28 +89,46 @@ func Compare(prev *Score, cur Score) Diff {
 	for _, c := range prev.Criteria {
 		before[c.ID] = c
 	}
+	parts := func(s *Score) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range s.Categories {
+			if c.Part != nil {
+				out[c.ID] = true
+			}
+		}
+		return out
+	}
+	hadPart, hasPart := parts(prev), parts(&cur)
+	// by says which version adds or drops a criterion: the part's, when
+	// the aggregate held the part on both days, else the rubric's own.
+	by := func(c CriterionScore, held bool) string {
+		if c.Part != "" && held {
+			return c.Part
+		}
+		return fmt.Sprintf("v%d", cur.Version)
+	}
 	seen := map[string]bool{}
 	for _, c := range cur.Criteria {
 		seen[c.ID] = true
 		was, ok := before[c.ID]
 		if !ok {
-			d.Moves = append(d.Moves, Move{Criterion: c.ID, Category: c.Category, Title: c.Title, Cause: ByRubric, To: sideOf(c), Change: gain(cur.Better, 0, c.Points), Why: fmt.Sprintf("v%d adds it", cur.Version)})
+			d.Moves = append(d.Moves, Move{Criterion: c.ID, Category: c.Category, Part: c.Part, Title: c.Title, Cause: ByRubric, To: sideOf(c), Change: gain(cur.Better, 0, c.Points), Why: by(c, hadPart[c.Category]) + " adds it"})
 			continue
 		}
-		if m, moved := move(was, c, cur.Better, versioned, cur.Version); moved {
+		if m, moved := move(was, c, cur.Better, versioned || was.Part != c.Part, cur.Version); moved {
 			d.Moves = append(d.Moves, m)
 		}
 	}
 	for _, c := range prev.Criteria {
 		if !seen[c.ID] {
-			d.Moves = append(d.Moves, Move{Criterion: c.ID, Category: c.Category, Title: c.Title, Cause: ByRubric, From: sideOf(c), Change: gain(cur.Better, c.Points, 0), Why: fmt.Sprintf("v%d drops it", cur.Version)})
+			d.Moves = append(d.Moves, Move{Criterion: c.ID, Category: c.Category, Part: c.Part, Title: c.Title, Cause: ByRubric, From: sideOf(c), Change: gain(cur.Better, c.Points, 0), Why: by(c, hasPart[c.Category]) + " drops it"})
 		}
 	}
 	return d
 }
 
 func move(was, now CriterionScore, b Better, versioned bool, version int) (Move, bool) {
-	m := Move{Criterion: now.ID, Category: now.Category, Title: now.Title, From: sideOf(was), To: sideOf(now), Change: gain(b, was.Points, now.Points)}
+	m := Move{Criterion: now.ID, Category: now.Category, Part: now.Part, Title: now.Title, From: sideOf(was), To: sideOf(now), Change: gain(b, was.Points, now.Points)}
 	failed, unread := set(was.Reading.Failing), set(was.Reading.Unread)
 	fails, unreads := set(now.Reading.Failing), set(now.Reading.Unread)
 	for _, t := range now.Reading.Failing {
@@ -134,6 +160,12 @@ func move(was, now CriterionScore, b Better, versioned bool, version int) (Move,
 	switch {
 	case versioned && was.Digest != now.Digest:
 		m.Cause, m.Why = ByRubric, fmt.Sprintf("v%d measures it another way", version)
+		switch {
+		case now.Part != "" && was.Part != now.Part:
+			m.Why = now.Part + " measures or weighs it another way"
+		case now.Part != "":
+			m.Why = fmt.Sprintf("v%d weighs it another way", version)
+		}
 	case was.State == Unknown && now.State != Unknown:
 		m.Cause, m.Why = ByEvidence, "its measure could be read again"
 	case now.State == Unknown:

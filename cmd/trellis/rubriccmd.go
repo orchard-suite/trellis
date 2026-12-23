@@ -59,6 +59,11 @@ func runRubricRender(args []string) error {
 	if err != nil {
 		return err
 	}
+	if r.Aggregate() {
+		if r, err = bindFolder(r, file); err != nil {
+			return err
+		}
+	}
 	lines, err := renderLines(*cfgPath)
 	if err != nil {
 		return err
@@ -74,6 +79,21 @@ func runRubricRender(args []string) error {
 		fmt.Println(path)
 	}
 	return nil
+}
+
+// bindFolder binds an aggregate to its parts, the rubrics in the folder
+// beside its file, as the parts' own titles and documents are rendered.
+func bindFolder(r *rubric.Rubric, file string) (*rubric.Rubric, error) {
+	dir := filepath.Dir(file)
+	all, _, err := rubric.Load(os.DirFS(dir), ".", dir)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := rubric.Bind([]*rubric.Rubric{r}, all)
+	if err != nil {
+		return nil, err
+	}
+	return bound[0], nil
 }
 
 // renderLines are the lines a rendered page lists: the built-in sets', and

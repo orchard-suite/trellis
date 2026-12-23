@@ -1,8 +1,9 @@
-// Package rubric reads rubrics and scores them. A rubric is a weighted
-// reading of the verdicts the judge already gave: categories of criteria,
-// each worth points, each with a measure over the pass's verdicts, bands
-// that turn the measure into met, partial, or missing, one action that
-// meets it, and its effort. It is data in a file, beside the packs, and an
+// Package rubric reads rubrics and scores them (ORC-4027). A rubric is a
+// weighted reading of the verdicts the judge already gave: categories of
+// criteria, each worth points, each with a measure over the pass's
+// verdicts, bands that turn the measure into met, partial, or missing, one
+// action that meets it, and its effort; or, as an aggregate (ORC-4028),
+// other rubrics as its parts, each worth a weight. It is data in a file, beside the packs, and an
 // edition pins it by version and hash as it pins a pack. A score is a pure
 // function of the pass, the rubric, and the exceptions the judge applied:
 // the same inputs give the same bytes. Nothing here judges a fact again.
@@ -76,6 +77,11 @@ type Rubric struct {
 	// Report is a link to the report that reads the score; optional.
 	Report     string      `yaml:"report" json:"report,omitempty"`
 	Categories []*Category `yaml:"categories" json:"categories"`
+	// Parts make the rubric an aggregate: it scores other rubrics' scores,
+	// each worth its weight, in place of categories of its own. A rubric
+	// names categories or parts, never both. Bind gives an aggregate its
+	// parts' categories, one per part.
+	Parts []*Part `yaml:"parts" json:"parts,omitempty"`
 	// Changes is the rubric's change log: one entry per version.
 	Changes []Change `yaml:"changes" json:"changes"`
 
@@ -90,6 +96,31 @@ type Ref struct {
 	Kind string `yaml:"kind" json:"kind"`
 	Key  string `yaml:"key" json:"key"`
 }
+
+// Part is one rubric an aggregate scores, worth Weight points: it earns
+// Weight times its score over its max, proportionally, never banded. A
+// part whose better is lower earns Weight times what it did not lose, so
+// the aggregate reads one way whatever way its parts read.
+type Part struct {
+	Rubric string  `yaml:"rubric" json:"rubric"`
+	Weight float64 `yaml:"weight" json:"weight"`
+	// About says why the part weighs what it does; optional.
+	About string `yaml:"about" json:"about,omitempty"`
+
+	// of is the part's rubric, bound; off says why it is not scored, ""
+	// when it is.
+	of  *Rubric
+	off string
+}
+
+// Of is the part's rubric, once Bind has bound it.
+func (p *Part) Of() *Rubric { return p.of }
+
+// Scored says whether the rubrics in force score the part.
+func (p *Part) Scored() bool { return p.of != nil && p.off == "" }
+
+// Aggregate says whether the rubric scores other rubrics' scores.
+func (r *Rubric) Aggregate() bool { return len(r.Parts) > 0 }
 
 // Category is a group of criteria worth Weight points.
 type Category struct {
@@ -303,8 +334,13 @@ func (r *Rubric) validate() error {
 	if r.Document != "" && strings.Count(r.Document, "/") != 1 {
 		bad("document is a Vantage document's address, workspace/document, not %q", r.Document)
 	}
-	if len(r.Categories) == 0 {
-		bad("a rubric has at least one category")
+	switch {
+	case len(r.Categories) > 0 && len(r.Parts) > 0:
+		bad("a rubric names categories or parts, never both")
+	case len(r.Parts) > 0:
+		r.validateParts(bad)
+	case len(r.Categories) == 0:
+		bad("a rubric has at least one category, or, as an aggregate, at least one part")
 	}
 	cats, crits := map[string]bool{}, map[string]bool{}
 	weights := 0.0
@@ -345,7 +381,7 @@ func (r *Rubric) validate() error {
 			bad("category %s weighs %g and its criteria's points add up to %g", c.ID, c.Weight, points)
 		}
 	}
-	if !same(weights, r.Max) {
+	if len(r.Categories) > 0 && !same(weights, r.Max) {
 		bad("the categories weigh %g and max is %g", weights, r.Max)
 	}
 	versions := map[int]bool{}
@@ -371,6 +407,30 @@ func (r *Rubric) validate() error {
 	}
 	sort.Slice(r.Changes, func(i, j int) bool { return r.Changes[i].Version > r.Changes[j].Version })
 	return errors.Join(errs...)
+}
+
+func (r *Rubric) validateParts(bad func(string, ...any)) {
+	seen := map[string]bool{}
+	weights := 0.0
+	for _, p := range r.Parts {
+		if !idRE.MatchString(p.Rubric) {
+			bad("part %q: a part names a rubric by its id", p.Rubric)
+		}
+		if p.Rubric == r.ID {
+			bad("part %s is the rubric itself", p.Rubric)
+		}
+		if seen[p.Rubric] {
+			bad("two parts are rubric %s", p.Rubric)
+		}
+		seen[p.Rubric] = true
+		if p.Weight <= 0 {
+			bad("part %s: its weight is the points it is worth, above 0", p.Rubric)
+		}
+		weights += p.Weight
+	}
+	if !same(weights, r.Max) {
+		bad("the parts weigh %g and max is %g", weights, r.Max)
+	}
 }
 
 func (k *Criterion) validate() error {

@@ -241,11 +241,17 @@ blueprints:
       max: { type: number, description: Its weight in the rubric., overridable: false }
       evidence: { type: number, title: Evidence %, overridable: false }
       worst: { type: string, title: Worst criterion, description: The criterion that lost the most points., overridable: false }
+      part: { type: string, chip: true, description: "On an aggregate's category: the part rubric it scores.", overridable: false }
+      part_version: { type: number, title: Part version, description: The part rubric's version in force., overridable: false }
+      part_score: { type: number, title: Part score, description: "The part's own score, in its own points and way.", overridable: false }
+      part_max: { type: number, title: Part max, description: The most the part's own score can be., overridable: false }
+      part_scored: { type: boolean, title: Part scored, description: "Whether the rubrics in force score the part; one that is not earns nothing.", overridable: false }
       history: { type: number, title: Points kept, calculation: points, history: { keep: 730d }, overridable: false }
       trend: { type: trend, title: Points trend, history: { of: history, every: 1w, last: 104w }, overridable: false }
       board: { type: url, title: On the board, overridable: false }
     relations:
       assessment: { target: assessment, many: false, title: Assessment, inverseTitle: Categories }
+      part: { target: assessment, many: false, title: Part assessment, inverseTitle: Weighed in }
 
   - id: assessment_criterion
     title: Assessment criterion
@@ -275,6 +281,7 @@ blueprints:
       refs: { type: array, description: "Where the criterion comes from: lines, records, or documents.", overridable: false }
       rule: { type: string, description: The rules it reads., overridable: false }
       findings: { type: number, title: Open findings, description: Open findings of the rules it reads., overridable: false }
+      part: { type: string, chip: true, description: "On an aggregate's criterion: the part rubric it comes from, as rubric@vN.", overridable: false }
       board: { type: url, title: On the board, overridable: false }
     relations:
       category: { target: assessment_category, many: false, title: Category, inverseTitle: Criteria }
