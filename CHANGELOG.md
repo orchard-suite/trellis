@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.17.0](https://github.com/orchard-suite/trellis/compare/v6.16.0...v6.17.0) (2026-12-23)
+
+### Features
+
+* **trellis:** score coverage of named lines ([383228d](https://github.com/orchard-suite/trellis/commit/383228d2936e0f6a0bda512a46c35eeb1710e69e))
+
 ## [6.16.0](https://github.com/orchard-suite/trellis/compare/v6.15.0...v6.16.0) (2026-12-23)
 
 ### Features
