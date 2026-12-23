@@ -224,3 +224,27 @@ func TestTheStandardSaysWhichPacksAreOn(t *testing.T) {
 		t.Errorf("a token written as text was taken: %v", err)
 	}
 }
+
+func TestPacksRubricsSaysWhichRubricsAreScored(t *testing.T) {
+	t.Setenv("TEST_ORRERY_TOKEN", "tok")
+	t.Setenv("TEST_VANTAGE_TOKEN", "vtok")
+	with := func(line string) string {
+		return strings.Replace(sample, "  on: [security, interfaces]\n", "  on: [security, interfaces]\n"+line, 1)
+	}
+	for doc, want := range map[string][]string{sample: nil, with("  rubrics: []\n"): {}, with("  rubrics: [platform]\n"): {"platform"}} {
+		c, err := Parse([]byte(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch got := c.Packs.Rubrics; {
+		case want == nil && got != nil:
+			t.Errorf("left out reads %v, want every rubric", *got)
+		case want != nil && (got == nil || strings.Join(*got, ",") != strings.Join(want, ",")):
+			t.Errorf("reads %v, want %v", got, want)
+		}
+	}
+	withStandard := strings.Replace(sample, "  on: [security, interfaces]\n", "  rubrics: [platform]\n", 1) + "standard:\n  url: https://vantage.example.test\n  token: ${TEST_VANTAGE_TOKEN}\n"
+	if _, err := Parse([]byte(withStandard)); err == nil || !strings.Contains(err.Error(), "packs.rubrics") {
+		t.Errorf("packs.rubrics beside a standard was taken: %v", err)
+	}
+}

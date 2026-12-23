@@ -70,17 +70,22 @@ func runTest(args []string) error {
 	}
 	problems = append(problems, rubric.Test(rubrics, cases)...)
 	// A rubric's measures name packs, rules, scopes, tiers, and lines: held
-	// to every pack the estate could switch on, and the built-in sets.
+	// to every pack the estate could switch on, and the built-in sets. What
+	// only an install knows is left to it: the edition's lines, and the
+	// packs sources bring.
 	lib, err := library(*dir)
 	if err != nil {
 		return err
 	}
-	board.Standard = lib.StandardLines(nil)
+	left := offline(board, lib.StandardLines(nil), rubrics)
 	for _, r := range rubrics {
 		problems = append(problems, rubric.Refer(r, board)...)
 	}
 	for _, p := range problems {
 		fmt.Println(p)
+	}
+	for _, l := range left {
+		fmt.Println("left to install: " + l)
 	}
 	rules := len(set.Rules())
 	criteria := 0
@@ -92,4 +97,43 @@ func runTest(args []string) error {
 		return &failure{n: len(problems), floor: "fixture"}
 	}
 	return nil
+}
+
+// offline readies the set an offline test holds rubrics to: the built-in
+// sets' lines, the edition as a set whose lines an install reads, and each
+// pack a rubric names that no pack file holds as one a source brings,
+// which the install holds the measure to when it is brought. It says what
+// it left to the install.
+func offline(set *pack.Set, lines map[string][]pack.StandardLine, rubrics []*rubric.Rubric) []string {
+	var left []string
+	set.Standard = lines
+	if _, ok := set.Standard[pack.Edition]; !ok {
+		set.Standard[pack.Edition] = nil
+		for _, r := range rubrics {
+			for _, c := range r.Criteria() {
+				if m := c.Measure.Coverage; m != nil && m.Lines == pack.Edition {
+					left = append(left, fmt.Sprintf("%s: criterion %s reads the edition's lines", r.ID, c.ID))
+				}
+			}
+		}
+	}
+	if set.Fed == nil {
+		set.Fed = map[string]pack.Fed{}
+	}
+	for _, r := range rubrics {
+		for _, c := range r.Criteria() {
+			id := c.Measure.Pack()
+			if id == "" {
+				continue
+			}
+			if _, ok := set.Pack(id); ok {
+				continue
+			}
+			if _, ok := set.Fed[id]; !ok {
+				set.Fed[id] = pack.Fed{}
+			}
+			left = append(left, fmt.Sprintf("%s: criterion %s reads pack %s, which no pack file holds: a source must bring it", r.ID, c.ID, id))
+		}
+	}
+	return left
 }

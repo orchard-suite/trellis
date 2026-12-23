@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/orchard-suite/trellis/internal/pack"
 )
 
 // Page is one Markdown page of a rubric's document.
@@ -37,8 +39,11 @@ func MarkedVersion(text, id string) (int, bool) {
 // Render is a rubric's document as Markdown pages: how scoring works, a
 // page per category with every criterion, and the change log, one entry
 // per version. Every page says it is generated and names the file, and
-// starts with the Marker.
-func Render(r *Rubric, file string) []Page {
+// starts with the Marker. Lines are the standard's lines by where they
+// come from, as pack.Set.Standard holds them: a coverage criterion lists
+// the lines it covers, and marks a line it names that they do not hold. A
+// set of lines that was not read is said, never guessed.
+func Render(r *Rubric, file string, lines map[string][]pack.StandardLine) []Page {
 	head := func(title string) string {
 		var b strings.Builder
 		b.WriteString(Marker(r) + "\n\n")
@@ -90,6 +95,9 @@ func Render(r *Rubric, file string) []Page {
 			}
 			b.WriteString(" Otherwise missing, 0 points. Unknown when no source could read it.\n\n")
 			fmt.Fprintf(&b, "**Action.** %s\n\n", strings.TrimSpace(k.Action))
+			if m := k.Measure.Coverage; m != nil {
+				coverageLines(&b, m, lines)
+			}
 			if len(k.Refs) > 0 {
 				b.WriteString("**Checks.** " + strings.Join(k.Refs, ", ") + "\n\n")
 			}
@@ -108,6 +116,59 @@ func Render(r *Rubric, file string) []Page {
 	pages = append(pages, Page{Path: "changes.md", Text: b.String()})
 	return pages
 }
+
+// coverageLines writes the lines a coverage criterion covers: the ones it
+// names, each marked when the set does not hold it, or the set's own.
+func coverageLines(b *strings.Builder, m *CoverageMeasure, lines map[string][]pack.StandardLine) {
+	name := "the " + m.Lines + " set"
+	if m.Lines == pack.Edition {
+		name = "the edition"
+	}
+	set, read := lines[m.Lines]
+	if len(m.Refs) > 0 {
+		held := map[string]bool{}
+		for _, l := range set {
+			held[l.Ref] = true
+		}
+		b.WriteString("**Lines.**\n\n")
+		for _, ref := range m.Refs {
+			switch {
+			case !read:
+				fmt.Fprintf(b, "- %s\n", ref)
+			case held[ref]:
+				fmt.Fprintf(b, "- %s\n", ref)
+			default:
+				fmt.Fprintf(b, "- %s: not in %s, so no rule checks it\n", ref, name)
+			}
+		}
+		if !read {
+			fmt.Fprintf(b, "\n%s was not read, so this page does not say which of these it holds.\n", upper(name))
+		}
+		b.WriteString("\n")
+		return
+	}
+	if !read {
+		fmt.Fprintf(b, "**Lines.** %s was not read, so this page does not list its lines.\n\n", upper(name))
+		return
+	}
+	var refs []string
+	for _, l := range set {
+		if m.Area == "" || strings.EqualFold(l.Area, m.Area) {
+			refs = append(refs, l.Ref)
+		}
+	}
+	if len(refs) == 0 {
+		b.WriteString("**Lines.** None.\n\n")
+		return
+	}
+	b.WriteString("**Lines.**\n\n")
+	for _, ref := range refs {
+		fmt.Fprintf(b, "- %s\n", ref)
+	}
+	b.WriteString("\n")
+}
+
+func upper(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 

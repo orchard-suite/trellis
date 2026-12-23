@@ -38,6 +38,13 @@ there; this skill is how to work with one.
 - Each criterion has exactly one measure (`rules`, `tier`, `coverage`, or
   `query`), a `met` band and, when partial credit makes sense, a
   `partial` band that `earns` a share below 1.
+- A `coverage` measure reads the lines of `edition` or a built-in set:
+  all of them, those of one `area`, or exactly the lines `refs` names
+  (`coverage: { lines: edition, refs: [PLAT-2005, PLAT-2048] }`). Use
+  `refs` when a category is a document of the standard, not an area, and
+  name every line the document lists, positions or not: a line the set
+  does not hold fails, as a line no rule checks. Never `refs` and `area`
+  together.
 - `action` is one sentence a person can do that meets it. `effort` is S,
   M, or L. These rank the actions, so write them as you would a ticket.
 - Every version has a change-log entry: its day, what moved, and the
@@ -54,6 +61,9 @@ trellis test -packs-dir <packs.dir>
 It names every problem: a weight that does not add up, a measure naming a
 rule, scope, tier, or set the board does not judge, or a case that gives
 the wrong state. Fix each and run it again until it prints 0 problems.
+Lines it prints as `left to install` are not problems: an edition's
+lines and a source's pack are known only to an install, which holds the
+rubric to them.
 
 ## Changing it
 
@@ -73,7 +83,9 @@ prints the pin: the rubric's id as `pack`, its version, its hash, origin
 whole edition when a pin's version or hash does not match the file, the
 cases fail, or a measure names what the edition does not judge; the
 edition in force stays. With no standard, every rubric in the folder is
-scored.
+scored, or only those `packs.rubrics` names; a pipeline's `trellis once`
+on the board's folder sets `packs.rubrics: []`, or names the ones its
+sources can read.
 
 ## Publishing its document
 
@@ -82,8 +94,12 @@ there, and the built-in rule `rubric.document` fails while the document
 carries another version:
 
 ```bash
-trellis rubric render -out <folder> <packs.dir>/rubrics/<id>.yaml
+trellis rubric render -out <folder> [-config <settings.yaml>] <packs.dir>/rubrics/<id>.yaml
 ```
+
+With `-config` naming the board's settings, a coverage criterion's page
+lists its lines as the edition holds them, and marks each named line the
+edition does not hold.
 
 writes `index.md`, a page per category, and `changes.md`, each marked with
 the rubric's version. Put the pages in the document, with a doc view that

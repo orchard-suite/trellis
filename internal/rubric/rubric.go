@@ -144,10 +144,13 @@ type TierMeasure struct {
 
 // CoverageMeasure is the share of the standard's lines that at least one
 // counted rule checks: the edition's (Lines: edition), or a built-in
-// set's (its id); only those of one area when Area is set.
+// set's (its id); only those of one area when Area is set, or exactly
+// the lines Refs names, in its order, when it is set. A named line the set
+// does not hold is one no rule checks.
 type CoverageMeasure struct {
-	Lines string `yaml:"lines" json:"lines"`
-	Area  string `yaml:"area" json:"area,omitempty"`
+	Lines string   `yaml:"lines" json:"lines"`
+	Area  string   `yaml:"area" json:"area,omitempty"`
+	Refs  []string `yaml:"refs" json:"refs,omitempty"`
 }
 
 // QueryMeasure is a number read from a catalog's saved query: how many
@@ -407,6 +410,24 @@ func (k *Criterion) validate() error {
 		if m.Coverage.Lines == "" {
 			bad("a coverage measure names its lines: edition, or a built-in set's id")
 		}
+		if m.Coverage.Refs != nil {
+			if m.Coverage.Area != "" {
+				bad("a coverage measure names its lines by refs or by area, not both")
+			}
+			if len(m.Coverage.Refs) == 0 {
+				bad("a coverage measure's refs name at least one line")
+			}
+			seen := map[string]bool{}
+			for _, ref := range m.Coverage.Refs {
+				switch {
+				case strings.TrimSpace(ref) == "":
+					bad("a coverage measure's refs are never empty")
+				case seen[ref]:
+					bad("a coverage measure names the line %s twice", ref)
+				}
+				seen[ref] = true
+			}
+		}
 	}
 	if m.Query != nil {
 		n++
@@ -440,6 +461,17 @@ func (k *Criterion) validate() error {
 	return errors.Join(errs...)
 }
 
+// Pack is the pack a rules or tier measure reads, and none for another.
+func (m Measure) Pack() string {
+	switch {
+	case m.Rules != nil:
+		return m.Rules.Pack
+	case m.Tier != nil:
+		return m.Tier.Pack
+	}
+	return ""
+}
+
 // Shares says whether the measure is a share, in percent.
 func (m Measure) Shares() bool { return m.Query == nil }
 
@@ -469,6 +501,14 @@ func (m Measure) Words() string {
 		}
 		if m.Coverage.Area != "" {
 			what += " in " + m.Coverage.Area
+		}
+		if len(m.Coverage.Refs) > 0 {
+			what = fmt.Sprintf("the %d lines it names", len(m.Coverage.Refs))
+			if m.Coverage.Lines == "edition" {
+				what += ", as the edition holds them,"
+			} else {
+				what += ", as the " + m.Coverage.Lines + " set holds them,"
+			}
 		}
 		return "The share of " + what + " that at least one counted rule checks."
 	case m.Query != nil:
