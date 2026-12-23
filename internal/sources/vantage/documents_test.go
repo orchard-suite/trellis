@@ -69,7 +69,7 @@ func (p pages) Page(_ context.Context, _, path string) (string, error) { return 
 
 func rendered(r *rubric.Rubric) pages {
 	out := pages{}
-	for _, pg := range rubric.Render(r, "rubrics/platform.yaml") {
+	for _, pg := range rubric.Render(r, "rubrics/platform.yaml", nil) {
 		out["rubric/"+pg.Path] = pg.Text
 	}
 	return out

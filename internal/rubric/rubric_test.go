@@ -200,6 +200,10 @@ func TestParseRefusesWhatDoesNotAddUp(t *testing.T) {
 		"better":         {"better: higher", "better: sideways", "better"},
 		"subject":        {"subject: { kind: organization, key: acme }", "subject: { kind: organization }", "subject"},
 		"partial at met": {"partial: { min: 50, earns: 0.5 }", "partial: { min: 50 }", "earns"},
+		"refs and area":  {"lines: baseline }", "lines: baseline, area: Delivery, refs: [baseline/build] }", "refs or by area, not both"},
+		"no refs":        {"lines: baseline }", "lines: baseline, refs: [] }", "at least one line"},
+		"empty ref":      {"lines: baseline }", "lines: baseline, refs: [baseline/build, ''] }", "never empty"},
+		"ref twice":      {"lines: baseline }", "lines: baseline, refs: [baseline/build, baseline/build] }", "baseline/build twice"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -473,7 +477,7 @@ criteria:
 
 func TestRenderWritesTheDocument(t *testing.T) {
 	r := mustRubric(t, platformRubric)
-	pages := Render(r, "packs/rubrics/platform.yaml")
+	pages := Render(r, "packs/rubrics/platform.yaml", buildSet(t).Standard)
 	var paths []string
 	for _, p := range pages {
 		paths = append(paths, p.Path)
@@ -537,5 +541,84 @@ func TestMemoryKeepsOneADay(t *testing.T) {
 	prev, _ := m.Before(ctx, "platform", "2026-12-02")
 	if prev == nil || prev.Day != "2026-12-01" || !prev.At.Equal(now.AddDate(0, 0, -1).Add(time.Hour)) {
 		t.Fatalf("%+v", prev)
+	}
+}
+
+// withRefs is the platform rubric whose lines criterion names its lines:
+// one the set holds and a rule checks, one it holds and none checks, and
+// one it does not hold.
+func withRefs(t *testing.T, refs string) *Rubric {
+	t.Helper()
+	return mustRubric(t, strings.Replace(platformRubric, "lines: baseline }", "lines: baseline, refs: "+refs+" }", 1))
+}
+
+func TestCoverageReadsTheLinesItNames(t *testing.T) {
+	r := withRefs(t, "[PLAT-2048, baseline/telemetry, baseline/build]")
+	s := Scored(r, pass(t, now, healthy, n(0)))
+	c := criterion(s, "lines")
+	rd := c.Reading
+	if !rd.Known || rd.Pass != 1 || rd.Fail != 2 || rd.Unheld != 1 || *c.Measure != 33.33 || c.State != Missing {
+		t.Fatalf("lines: %+v", c)
+	}
+	want := []Thing{{Kind: "line", Key: "PLAT-2048"}, {Kind: "line", Key: "baseline/telemetry"}}
+	if len(rd.Failing) != 2 || rd.Failing[0] != want[0] || rd.Failing[1] != want[1] {
+		t.Fatalf("failing %v, want %v in the order named", rd.Failing, want)
+	}
+	b, _ := json.Marshal(rd)
+	if !strings.Contains(string(b), `"unheld":1`) || !strings.Contains(string(b), `{"kind":"line","key":"PLAT-2048"}`) {
+		t.Fatalf("the reading %s", b)
+	}
+	// Every named line held and checked meets it.
+	if c := criterion(Scored(withRefs(t, "[baseline/build]"), pass(t, now, healthy, n(0))), "lines"); c.State != Met || c.Reading.Unheld != 0 {
+		t.Fatalf("%+v", c)
+	}
+	if w := r.Categories[1].Criteria[0].Measure.Words(); !strings.Contains(w, "the 3 lines it names, as the baseline set holds them,") {
+		t.Fatalf("words %q", w)
+	}
+}
+
+func TestChangingRefsIsTheRubricsMove(t *testing.T) {
+	v1 := withRefs(t, "[baseline/build]")
+	prev := Scored(v1, pass(t, now.AddDate(0, 0, -1), healthy, n(0)))
+	doc := strings.NewReplacer(
+		"version: 1\n", "version: 2\n",
+		"lines: baseline }", "lines: baseline, refs: [baseline/build, PLAT-2048] }",
+		"changes:\n", "changes:\n  - { version: 2, date: 2026-12-02, what: Names a line the edition lacks. }\n",
+	).Replace(platformRubric)
+	v2 := mustRubric(t, doc)
+	a, _ := v1.Criterion("lines")
+	b, _ := v2.Criterion("lines")
+	if a.Digest() == b.Digest() {
+		t.Fatal("the fingerprint does not hold the refs")
+	}
+	d := Compare(&prev, Scored(v2, pass(t, now, healthy, n(0))))
+	if m := moved(t, d, "lines"); m.Cause != ByRubric {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestRenderListsTheLinesOfCoverage(t *testing.T) {
+	r := withRefs(t, "[PLAT-2048, baseline/build]")
+	catalog := func(lines map[string][]pack.StandardLine) string {
+		for _, p := range Render(r, "packs/rubrics/platform.yaml", lines) {
+			if p.Path == "catalog.md" {
+				return p.Text
+			}
+		}
+		t.Fatal("no catalog page")
+		return ""
+	}
+	page := catalog(buildSet(t).Standard)
+	if !strings.Contains(page, "**Lines.**\n\n- PLAT-2048: not in the baseline set, so no rule checks it\n- baseline/build\n\n") {
+		t.Fatalf("catalog page:\n%s", page)
+	}
+	if page := catalog(nil); !strings.Contains(page, "- PLAT-2048\n- baseline/build\n\nThe baseline set was not read") {
+		t.Fatalf("unread lines:\n%s", page)
+	}
+	all := mustRubric(t, strings.Replace(platformRubric, "lines: baseline }", "lines: baseline, area: Delivery }", 1))
+	for _, p := range Render(all, "x.yaml", buildSet(t).Standard) {
+		if p.Path == "catalog.md" && !strings.Contains(p.Text, "**Lines.**\n\n- baseline/build\n\n") {
+			t.Fatalf("area lines:\n%s", p.Text)
+		}
 	}
 }

@@ -46,7 +46,7 @@ hands in, with gate packs of its own, and answers who must look first
 | `trellis judge [-machine 127.0.0.1:8081] [-token-file file] [statement.json]` | Hands one change statement, from the file or stdin, to the running board's judge on its machine door, as a caller with its token (`$TRELLIS_TOKEN` or `-token-file`), and prints the answer: the route, its reasons, and each draft's. Exits 1 when the statement is refused. |
 | `trellis replay -config config.yaml -pack id [-packs-dir drafts/] [-since 30d]` | Judges a gate pack over the past changes Annals keeps, joined to what each did, and prints how many it would have asked of people and how many it would have passed that then did harm. Exits 1 on a miss. |
 | `trellis test [-packs-dir packs]` | Holds an estate's packs to their fixtures before they are switched on: a failing, a passing, and a no-data case for every rule, and its rubrics to theirs, one of each for every criterion. |
-| `trellis rubric render [-out dir] rubric.yaml` | Writes a rubric's document as Markdown pages and prints their paths: how scoring works, a page per category, and the change log, each marked with the rubric's version. [Rubrics](#rubrics) |
+| `trellis rubric render [-out dir] [-config file] rubric.yaml` | Writes a rubric's document as Markdown pages and prints their paths: how scoring works, a page per category, and the change log, each marked with the rubric's version. A coverage criterion lists its lines, as the built-in sets hold them and, with `-config` naming a standard, as the edition does. [Rubrics](#rubrics) |
 | `trellis rubric pin rubric.yaml` | Prints the pin an edition takes for a rubric: its id, version, and hash. |
 | `trellis sets [-json]` | trellis's built-in sets: each line with the rules that check it, and each pack pinned by version and hash with the parameters it offers, as an estate adopts them into its standard. |
 | `trellis schema` | The JSON Schema of a telemetry declaration. |
@@ -909,6 +909,7 @@ sign_in:
 packs:
   dir: /etc/trellis/packs    # the estate's own packs and its tuning.yaml
   on: [security, telemetry, build, interfaces, catalog]   # only with no standard
+  rubrics: [platform]        # only with no standard: the rubrics scored; all when left out, [] for none
   rollup: { security: { mode: worst } }   # a pack's own rollup
 # standard: { url, token, scope }   # The standard, above: then the edition says which packs are on
 rollup: { mode: share, green: 95, amber: 80 }  # or worst, the default
@@ -1544,8 +1545,25 @@ A measure is exactly one of four:
 |---|---|---|
 | `rules: { pack, rules, scope }` | Every subject the named rules of one pack apply to, inside the pack's `scope` when named | The share that passes them all, in percent |
 | `tier: { pack, at_least }` | Every subject of a tiered pack | The share at that tier or above |
-| `coverage: { lines, area }` | The lines of a built-in set (`baseline`) or of the edition in force (`edition`), in one `area` when named | The share that at least one counted rule checks |
+| `coverage: { lines, area }` or `coverage: { lines, refs }` | The lines of a built-in set (`baseline`) or of the edition in force (`edition`): in one `area` when named, or exactly the lines `refs` names, in its order | The share that at least one counted rule checks |
 | `query: { id, value }` | A saved query of the catalog, read by the `orrery` source's `queries` | Its row count (`count`), or a column of its first row |
+
+A rubric whose categories are not the standard's areas, such as one per
+document of the standard, names each criterion's lines with `refs`:
+
+```yaml
+measure: { coverage: { lines: edition, refs: [PLAT-2005, PLAT-2048] } }
+```
+
+A named line the set holds counts as any line: checked when a counted
+rule that runs on the board checks it. A named line the set does not
+hold, one the standard wrote down that is not yet a position of the
+edition, counts as a line no rule checks: it fails, as
+`{ "kind": "line", "key": "PLAT-2048" }` in the reading's `failing`, and
+the reading's `unheld` says how many named lines the set does not hold.
+`refs` beside `area` is refused, and so are refs that are empty or name a
+line twice. The refs are part of the criterion's fingerprint, so changing
+them is a `rubric` move.
 
 A share counts the subjects no source could judge as not passing, since
 no data is never a pass. A measure nothing could read is `unknown`: it
@@ -1581,7 +1599,12 @@ criteria:
 ```
 
 `trellis test -packs-dir <dir>` runs them beside the packs' fixtures, and
-an install runs them before an edition takes the rubric.
+an install runs them before an edition takes the rubric. Offline, the
+test holds each measure to the built-in sets and every pack the folder
+could switch on. What only an install knows it leaves to the install,
+and prints as `left to install`: a coverage of the `edition`, whose lines
+come from the hub, and a pack no pack file holds, which a source must
+bring.
 
 ### How an edition pins one
 
@@ -1606,7 +1629,11 @@ version or hash the file does not match, a rubric whose cases fail, or
 one that names what the edition does not judge refuses the edition, and
 the one in force stays. The kept bundle holds the rubrics, so a start on
 a kept edition scores them too. With no standard, every rubric in
-`rubrics/` is scored.
+`rubrics/` is scored, or only those `packs.rubrics` names, as `packs.on`
+names the packs; `rubrics: []` scores none. A run in a pipeline on the
+board's packs folder names none, or only those its sources can read, so
+a rubric that reads the edition or a source's pack does not refuse it.
+With a standard, `packs.rubrics` is refused: the edition pins them.
 
 ### What a pass gives
 
@@ -1639,7 +1666,11 @@ their criteria, their gain, and the total with all five met.
 
 `trellis rubric render` writes a rubric's document as Markdown pages: how
 scoring works, a page per category with every criterion, and the change
-log. Every page says it is generated and starts with a marker that names
+log. A coverage criterion lists its lines, and marks each line it names
+that the set does not hold: the built-in sets' lines always, and the
+edition's with `-config` naming a settings file with a standard; lines
+that were not read are said, never guessed. Every page says it is
+generated and starts with a marker that names
 the rubric, its version, and its hash,
 `<!-- trellis rubric platform v2 sha256:... -->`:
 

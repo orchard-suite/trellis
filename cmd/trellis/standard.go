@@ -63,6 +63,9 @@ func estatePacks(ctx context.Context, cfg *config.Config, extra string, count st
 		if err != nil {
 			return nil, err
 		}
+		if rubrics, err = scored(rubrics, cfg.Packs.Rubrics); err != nil {
+			return nil, err
+		}
 		problems := rubric.Test(rubrics, cases)
 		for _, r := range rubrics {
 			problems = append(problems, rubric.Refer(r, set)...)
@@ -88,6 +91,27 @@ func estatePacks(ctx context.Context, cfg *config.Config, extra string, count st
 		plan.packs = withTrial{inst, trial}
 	}
 	return plan, nil
+}
+
+// scored are the folder's rubrics that packs.rubrics names, in its order:
+// every one when it is left out. A name the folder lacks refuses the run.
+func scored(all []*rubric.Rubric, names *[]string) ([]*rubric.Rubric, error) {
+	if names == nil {
+		return all, nil
+	}
+	byID := make(map[string]*rubric.Rubric, len(all))
+	for _, r := range all {
+		byID[r.ID] = r
+	}
+	out := make([]*rubric.Rubric, 0, len(*names))
+	for _, id := range *names {
+		r, ok := byID[id]
+		if !ok {
+			return nil, fmt.Errorf("packs.rubrics: the packs folder has no rubric %s", id)
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // kept keeps the installed edition in the board's history database.

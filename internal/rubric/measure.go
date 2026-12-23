@@ -49,6 +49,9 @@ type Reading struct {
 	// findings this pass.
 	Rules    []string `json:"rules,omitempty"`
 	Findings int      `json:"findings"`
+	// Unheld counts the lines a coverage measure names that the set does
+	// not hold: each fails, as a line no rule checks.
+	Unheld int `json:"unheld,omitempty"`
 }
 
 // Evidence is the share of what the measure covers that was judged, in
@@ -115,6 +118,12 @@ func (idx *index) read(m Measure) Reading {
 // unknown when nothing it covers could be judged.
 func share(r Reading, nothing string) Reading {
 	sort.Slice(r.Failing, func(i, j int) bool { return less(r.Failing[i], r.Failing[j]) })
+	return settle(r, nothing)
+}
+
+// settle is share for a reading whose failing things keep the order its
+// measure named them in.
+func settle(r Reading, nothing string) Reading {
 	sort.Slice(r.Unread, func(i, j int) bool { return less(r.Unread[i], r.Unread[j]) })
 	all := r.Pass + r.Fail + r.Unknown
 	switch {
@@ -303,12 +312,7 @@ func (idx *index) coverage(m *CoverageMeasure) Reading {
 		}
 		return unknown("there is no built-in set %s", m.Lines)
 	}
-	out := Reading{}
-	for _, l := range lines {
-		if m.Area != "" && !strings.EqualFold(l.Area, m.Area) {
-			continue
-		}
-		covered := false
+	covered := func(l pack.StandardLine) bool {
 		for _, entry := range l.CheckedBy {
 			ids, err := set.Checked(entry)
 			if err != nil {
@@ -317,16 +321,40 @@ func (idx *index) coverage(m *CoverageMeasure) Reading {
 			for _, id := range ids {
 				r, ok := set.Rule(id)
 				if ok && r.RunsIn(pack.Board) && r.PhaseAt(idx.in.At) == pack.Counted {
-					covered = true
+					return true
 				}
 			}
 		}
-		if covered {
+		return false
+	}
+	out := Reading{}
+	count := func(ref string, ok bool) {
+		if ok {
 			out.Pass++
-		} else {
-			out.Fail++
-			out.Failing = append(out.Failing, Thing{Kind: "line", Key: l.Ref})
+			return
 		}
+		out.Fail++
+		out.Failing = append(out.Failing, Thing{Kind: "line", Key: ref})
+	}
+	if len(m.Refs) > 0 {
+		held := make(map[string]pack.StandardLine, len(lines))
+		for _, l := range lines {
+			held[l.Ref] = l
+		}
+		for _, ref := range m.Refs {
+			l, ok := held[ref]
+			if !ok {
+				out.Unheld++
+			}
+			count(ref, ok && covered(l))
+		}
+		return settle(out, "")
+	}
+	for _, l := range lines {
+		if m.Area != "" && !strings.EqualFold(l.Area, m.Area) {
+			continue
+		}
+		count(l.Ref, covered(l))
 	}
 	what := "the " + m.Lines + " lines"
 	if m.Area != "" {

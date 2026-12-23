@@ -99,6 +99,9 @@ type Packs struct {
 	Dir string `yaml:"dir"`
 	// On names the packs judged, in order; every pack when empty.
 	On []string `yaml:"on"`
+	// Rubrics names the rubrics in the folder that are scored, with no
+	// standard: every one when left out, none when empty.
+	Rubrics *[]string `yaml:"rubrics"`
 	// Rollup sets a pack's own rollup, by pack.
 	Rollup map[string]judge.Rollup `yaml:"rollup"`
 }
@@ -367,6 +370,9 @@ func Parse(raw []byte) (*Config, error) {
 		}
 		if len(c.Packs.On) > 0 {
 			return nil, fmt.Errorf("config: packs.on: the standard's edition says which packs are on; leave packs.on out")
+		}
+		if c.Packs.Rubrics != nil {
+			return nil, fmt.Errorf("config: packs.rubrics: the standard's edition pins the rubrics scored; leave packs.rubrics out")
 		}
 	}
 	if o := c.Sinks.Orrery; o != nil {
