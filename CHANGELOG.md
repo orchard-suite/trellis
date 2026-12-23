@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.18.1](https://github.com/orchard-suite/trellis/compare/v6.18.0...v6.18.1) (2026-12-23)
+
+### Bug Fixes
+
+* **trellis:** fill a source's rest after the pass ([89b3669](https://github.com/orchard-suite/trellis/commit/89b36690a4d19a58c8d996554bd92d7eedcc80dd))
+
 ## [6.18.0](https://github.com/orchard-suite/trellis/compare/v6.17.0...v6.18.0) (2026-12-23)
 
 ### Features
