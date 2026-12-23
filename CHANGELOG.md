@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.18.0](https://github.com/orchard-suite/trellis/compare/v6.17.0...v6.18.0) (2026-12-23)
+
+### Features
+
+* **trellis:** weigh rubrics into an aggregate ([8bbfa85](https://github.com/orchard-suite/trellis/commit/8bbfa85b660a79bf8af6999f7aefd1e3562535c5))
+
 ## [6.17.0](https://github.com/orchard-suite/trellis/compare/v6.16.0...v6.17.0) (2026-12-23)
 
 ### Features
