@@ -1,7 +1,7 @@
 {
   "name": "trellis",
   "description": "Write and run an estate's rubrics in trellis: one weighted daily score against its own written standard, read from the verdicts trellis already gives, with the day's diff and the ranked actions.",
-  "version": "6.15.0",
+  "version": "6.16.0",
   "author": { "name": "The Orchard authors" },
   "homepage": "https://github.com/orchard-suite/trellis",
   "repository": "https://github.com/orchard-suite/trellis",

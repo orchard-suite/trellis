@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.16.0](https://github.com/orchard-suite/trellis/compare/v6.15.0...v6.16.0) (2026-12-23)
+
+### Features
+
+* **trellis:** score rubrics each refresh ([d420517](https://github.com/orchard-suite/trellis/commit/d420517ccc3ad3a19cf5140d7b826c5288c9168d))
+
 ## [6.15.0](https://github.com/orchard-suite/trellis/compare/v6.14.0...v6.15.0) (2026-12-17)
 
 ### Features
