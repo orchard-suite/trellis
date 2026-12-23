@@ -45,9 +45,15 @@ hands in, with gate packs of its own, and answers who must look first
 | `trellis refresh [-control 127.0.0.1:8082] [-timeout 20m]` | Asks the running board for a pass now, waits for it and its sends, and prints how each source read and each sink took it. Exits 1 when one failed. |
 | `trellis judge [-machine 127.0.0.1:8081] [-token-file file] [statement.json]` | Hands one change statement, from the file or stdin, to the running board's judge on its machine door, as a caller with its token (`$TRELLIS_TOKEN` or `-token-file`), and prints the answer: the route, its reasons, and each draft's. Exits 1 when the statement is refused. |
 | `trellis replay -config config.yaml -pack id [-packs-dir drafts/] [-since 30d]` | Judges a gate pack over the past changes Annals keeps, joined to what each did, and prints how many it would have asked of people and how many it would have passed that then did harm. Exits 1 on a miss. |
-| `trellis test [-packs-dir packs]` | Holds an estate's packs to their fixtures before they are switched on: a failing, a passing, and a no-data case for every rule. |
+| `trellis test [-packs-dir packs]` | Holds an estate's packs to their fixtures before they are switched on: a failing, a passing, and a no-data case for every rule, and its rubrics to theirs, one of each for every criterion. |
+| `trellis rubric render [-out dir] rubric.yaml` | Writes a rubric's document as Markdown pages and prints their paths: how scoring works, a page per category, and the change log, each marked with the rubric's version. [Rubrics](#rubrics) |
+| `trellis rubric pin rubric.yaml` | Prints the pin an edition takes for a rubric: its id, version, and hash. |
 | `trellis sets [-json]` | trellis's built-in sets: each line with the rules that check it, and each pack pinned by version and hash with the parameters it offers, as an estate adopts them into its standard. |
 | `trellis schema` | The JSON Schema of a telemetry declaration. |
+
+This repository is also an agent plugin, `trellis`: its skill
+[`rubrics`](skills/rubrics/SKILL.md) is how an agent writes, pins,
+publishes, and reads a rubric.
 
 ## How it is built
 
@@ -82,6 +88,11 @@ sources ──> estate ──> judge(packs) ──> evaluation ──> sinks, bo
   Packs, kinds, pillars, owners, and the estate roll their subjects up by
   the estate's `rollup`: the worst of them, or, by share, red for any
   critical finding and otherwise by the percent that are green.
+- **Rubrics** are YAML files beside the packs. Each is one weighted score
+  read from the judge's verdicts, never a second judge: categories of
+  criteria, each worth points, measured, banded, and paired with the one
+  action that meets it. Each pass scores every rubric, keeps one score a
+  day, and says what moved and what to do next. [Rubrics](#rubrics)
 - **Sinks** write the result out: the Orrery adapter writes open findings
   to the catalog, which shows and scores them but never judges, and the
   webhook posts each pass with what changed, each change with its owner.
@@ -99,6 +110,7 @@ sources ──> estate ──> judge(packs) ──> evaluation ──> sinks, bo
 | `alerts` | every alerting rule a Prometheus has loaded, read by the `alertrules` source; tier `sound` | every selector the rule needs selects something that exists: its metric had a series in the lookback, and no matcher on a label in `place_labels` (where a series comes from, such as `job` or `namespace`) selects nothing of it, while a filter on another label, such as `outcome="failed"`, may simply not have happened, and a selector on the right of `unless` only takes away; its alerts carry one of `workload_labels`, from the rule's own labels or the labels its query keeps; and a wait of `long_wait_seconds` (12 hours) or more is not on alerts that may carry a `moving_labels` label (`node`, `pod`), which changes at every move and restarts the wait |
 | `graft` | a request desk's program file, the hub action each of its lanes is, and the hub runner each runner name is, read by the `graft` source; tiers `declared` and `granted` | `declared`, from the program file alone: no lane for outside reporters ships a small fix or passes a protected path; the production and nonproduction runner of one name are two runners; every repository protects a path beyond `graft.yaml`; `limits.small_fix_lines` is at most `max_small_fix_lines` (400) and `limits.spend_usd` at most `max_spend_usd` (25); `trusted` is off, or waived on purpose; `hours.schedule` is set when a lane lands without review. `granted`, from the hub: every lane has its action; no lane action is open to everyone, or has a rule that names no people and no ownership; every lane action has an access rule; no lane carries the `data` tier; the lowest lane and an outside lane carry no tier; no rule of a protected lane lets a plan through with `approval: false`; every runner exists with a `serves` rule, whose `on` is set, whose `sources` name a source (one of `desk_sources` when set), and whose `tiers` are not empty; a runner that serves `read` does not serve `act`; no runner serves `data` unless `data_runners` is on |
 | `interfaces` | the HTTP APIs services built here offer; tiers `defined` and `shaped` | a definition named in the catalog and readable, routes under a major version, a declared sign-in on every operation, one documented error shape, a unique `operationId` and a summary on every operation; in `check`, no change that breaks a caller since the latest release |
+| `rubrics` | each rubric the board scores whose document is in Vantage, read by the standard's reader; tier `synced` | the rubric's document carries the version the edition pins: the marker `trellis rubric render` writes. [Rubrics](#rubrics) |
 
 ### A rule
 
@@ -293,7 +305,7 @@ page of the host through the edge.
 
 | Type | Reads | Writes |
 |---|---|---|
-| `orrery` | An Orrery hub, through the estate's mappings | whatever its mappings make: subjects of any kind with the facts they compute, and the waivers |
+| `orrery` | An Orrery hub, through the estate's mappings, and the saved queries `queries` names | whatever its mappings make: subjects of any kind with the facts they compute, and the waivers; one `saved_query` subject per query, keyed by its id, with `query`: `count`, the rows it matched, `first`, its first row by column id, and `truncated` |
 | `kubernetes` | The cluster API, read-only, and the policy engine's PolicyReports; with `access: true`, its roles and role bindings too | the cluster (`cluster`) and each workload's pods (`workload`, `pods`); with `access`, one `principal` per subject a binding names (key `<cluster>/<kind>/<namespace>/<name>`), with `principal` (`system: kubernetes`) and `cluster_access`: its kind, namespace, and name, its namespace's labels and annotations, the names the cluster's impersonation rules give a user (`aliases`), every user extra those rules let a proxy claim for it, by key (`extras`, such as `principalid`), the users it may act as by impersonating them (`acts_as`, by those names where given), and each rule that changes something outside its own namespace (`writes`: the verbs that change, groups, resources, resource names, the namespace or `*`, the binding and the role, and the binding's labels and annotations, which say what made it). A cluster that refuses the read is a gap |
 | `azure_access` | Every role assignment Resource Graph lists over `subscriptions` or `management_groups`, each role's actions from the management API by id, and each managed identity's name, as the pod's workload identity, which needs Reader | one `principal` per assigned principal (key `azure/<principal id>`), with `principal` (`system: azure`) and `cloud_access`: its id, type, managed identity name, and each grant's role, scope, actions, and `writes`, the actions that change something there (not a read, not a notAction, and of the scope's own provider at a resource's scope) |
 | `cloudflare_access` | Every API token a Cloudflare `account` owns, with a `token` that holds Account API Tokens Read: names and policies, never a value | one `principal` per token (key `cloudflare/<token id>`), with `principal` (`system: cloudflare`) and `edge_access`: its name, status, the permission groups its allow policies give, and `writes`, those that do not only read. A token that cannot list tokens is a gap |
@@ -695,6 +707,10 @@ process, so a restart reads every page once in full.
 Quote an expression that holds `: `, ` ? `, `{`, or `[` at its start, or
 write it as a `>-` block, so YAML reads it as one string.
 
+`queries` lists saved queries of the hub by id, which a rubric's `query`
+measure reads. A query that cannot be run is a miss on its subject, so the
+criterion that reads it is unknown.
+
 A mapping of kind `waiver` makes waivers: its fields are `rule`, `subject`,
 `reason`, `owner`, `category`, `control`, `match`, `granted_at`,
 `expires_at`, and `review_at`.
@@ -923,6 +939,7 @@ sinks:
     token: "${ORRERY_PUSH_TOKEN}"
     write: { finding_security: sec_finding, finding_platform: plat_finding, verdict: plat_verdict, pack: plat_pack, pillar: plat_pillar }
     scorecards: { field: "trellis_{pack}_checks" }   # optional: a scorecard per tiered pack
+    # rubric roles and rubric_scorecards: Rubrics, below
 browser_telemetry: { url: "${FARO_URL}", key: "${FARO_API_KEY}" }
 machine:                     # who may call the machine door, by token
   callers: [{ name: orrery, token: "${TRELLIS_ORRERY_TOKEN}" }]
@@ -1418,6 +1435,339 @@ An estate without a catalog trellis writes to sends each pass on with the
 tally, each pack's, pillar's, and owner's, every open finding, and the
 pass's events, each with its owner, as JSON. A chat or a ticketing system
 routes each event to whoever answers for it.
+
+## Rubrics
+
+A rubric is one weighted score of the estate against its own written
+standard. It reads the verdicts the judge already gave and judges
+nothing again: categories of criteria, each worth points, each with one
+measure, bands that make the measure met, partial, or missing, the one
+action that meets it, and that action's effort. trellis scores every
+rubric the board holds on every pass, keeps one score a day, says what
+moved since the day before and why, and ranks what to do next.
+
+### The file
+
+A rubric is a YAML file in the packs folder's `rubrics/` folder
+(`<packs.dir>/rubrics/<id>.yaml`), with its cases in
+`rubrics/testdata/<id>.yaml`. This one is
+[`deploy/kubernetes/packs/rubrics/platform.yaml`](deploy/kubernetes/packs/rubrics/platform.yaml):
+
+```yaml
+rubric: platform                 # the id: lower case, digits, dot, dash, underscore
+title: Platform build
+about: >
+  How well Acme's platform is built against its own written standard.
+version: 2                       # a whole number; the change log has one entry per version
+better: higher                   # higher: met criteria earn points; lower: unmet ones count against
+max: 100                         # the categories' weights add up to it
+subject: { kind: organization, key: acme }   # what the score is about, as the judge keys it
+owner: { kind: team, key: platform }         # optional: who answers for it
+document: acme/platform-rubric   # optional: the Vantage document, workspace/document, that publishes it
+report: https://catalog.example.test/reports/platform-score   # optional: a report that reads it
+categories:
+  - id: delivery
+    title: Delivery
+    about: Every repository is built and shipped the one way the estate builds software.
+    weight: 40                   # its criteria's points add up to it
+    criteria:
+      - id: agents-md            # unique across the rubric, and its name across versions
+        title: Repositories carry their instructions
+        why: An agent that lands in a repository reads its AGENTS.md first; without one it guesses how to build and test.
+        points: 20
+        measure: { rules: { pack: build, rules: [build.agents-md, build.claude-md], scope: built_repo } }
+        bands:
+          met: { min: 95 }
+          partial: { min: 80, earns: 0.5 }
+        action: Add an AGENTS.md at the root of each repository that lacks one, and fold any CLAUDE.md into it.
+        effort: S                # S, M, or L
+        refs: [baseline/build]   # optional: lines, records, or documents behind it
+      - id: self-describing
+        title: Apps describe themselves
+        why: The catalog knows a service only from the file beside it; an app without one is invisible to every reader.
+        points: 20
+        measure: { rules: { pack: build, rules: [build.self-describing] } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 60, earns: 0.5 }
+        action: Add an orrery.yaml beside every app a repository runs.
+        effort: M
+        refs: [baseline/build]
+  - id: catalog
+    title: Catalog
+    weight: 30
+    criteria:
+      - id: apps-owned
+        title: Apps are owned
+        why: An app nobody answers for has nobody to page and nobody to fix it.
+        points: 20
+        measure: { tier: { pack: catalog, at_least: owned } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 70, earns: 0.5 }
+        action: Give every live app an owner and a classification in the catalog.
+        effort: M
+        refs: [baseline/catalog.described]
+      - id: stale-apps
+        title: No app goes unseen
+        why: An app the catalog has not seen in a month is either gone or unwatched.
+        points: 10
+        measure: { query: { id: unseen-apps, value: count } }
+        bands:
+          met: { max: 0 }
+          partial: { max: 3, earns: 0.5 }
+        action: Retire or reconnect every app the unseen-apps query lists.
+        effort: S
+  - id: enforcement
+    title: Enforcement
+    weight: 30
+    criteria:
+      - id: lines-checked
+        title: The standard is checked, not only written
+        why: A line no running rule checks is prose; nobody learns when it breaks.
+        points: 30
+        measure: { coverage: { lines: baseline } }
+        bands:
+          met: { min: 90 }
+          partial: { min: 60, earns: 0.5 }
+        action: Turn on a pack for every line of the standard that no running rule checks.
+        effort: L
+        refs: [baseline]
+changes:                         # newest first; one entry for every version up to version
+  - { version: 2, date: 2026-12-01, what: "Unseen apps count by the unseen-apps query, worth 10 points; owned apps drop to 20.", record: PLAT-0002 }
+  - { version: 1, date: 2026-11-01, what: The first version., record: PLAT-0001 }
+```
+
+A measure is exactly one of four:
+
+| Measure | Reads | Value |
+|---|---|---|
+| `rules: { pack, rules, scope }` | Every subject the named rules of one pack apply to, inside the pack's `scope` when named | The share that passes them all, in percent |
+| `tier: { pack, at_least }` | Every subject of a tiered pack | The share at that tier or above |
+| `coverage: { lines, area }` | The lines of a built-in set (`baseline`) or of the edition in force (`edition`), in one `area` when named | The share that at least one counted rule checks |
+| `query: { id, value }` | A saved query of the catalog, read by the `orrery` source's `queries` | Its row count (`count`), or a column of its first row |
+
+A share counts the subjects no source could judge as not passing, since
+no data is never a pass. A measure nothing could read is `unknown`: it
+earns no points, it is never zero, and it lowers the score's `evidence`,
+the share of the rubric's points whose measure was read. A band names
+`min`, `max`, or both, inclusive. `met` earns every point; `partial`
+earns the share `earns` gives, above 0 and below 1; anything else is
+`missing`. With `better: lower` the total counts the points lost instead.
+
+A rubric is refused, whole, when it breaks a rule of the format: a weight
+its criteria do not add up to, weights that miss `max`, a measure that is
+not exactly one of the four, a band with no bound, an id used twice, or a
+version the change log lacks. It is refused too when it names what the
+board does not judge: a pack, a rule, a scope, a tier, or a set of lines.
+
+### Its cases
+
+Each criterion has a failing, a passing, and a no-data reading, as each
+rule has its fixtures. A share's reading is its counts, a query's is
+`value`, and an empty one is no data:
+
+```yaml
+# rubrics/testdata/platform.yaml
+criteria:
+  agents-md:
+    fail: { pass: 7, fail: 3 }     # 70%: missing, or partial, never met
+    pass: { pass: 20, fail: 0 }    # 100%: met
+    nodata: {}                     # unknown
+  stale-apps:
+    fail: { value: 2 }
+    pass: { value: 0 }
+    nodata: {}
+```
+
+`trellis test -packs-dir <dir>` runs them beside the packs' fixtures, and
+an install runs them before an edition takes the rubric.
+
+### How an edition pins one
+
+With a standard, an edition pins a rubric as it pins a pack: the
+rubric's id as `pack`, its version as text, the `sha256:` of the file's
+bytes, origin `estate`, and no parameters. `trellis rubric pin` prints the
+pin:
+
+```console
+$ trellis rubric pin packs/rubrics/platform.yaml
+{
+  "hash": "sha256:b059f26ef03062732c65c27ee47a4c18c2e834add92daf4723a82b77c66f2c52",
+  "on": true,
+  "origin": "estate",
+  "pack": "platform",
+  "version": "2"
+}
+```
+
+Only a pinned rubric is scored; one pinned `on: false` is not. A pin whose
+version or hash the file does not match, a rubric whose cases fail, or
+one that names what the edition does not judge refuses the edition, and
+the one in force stays. The kept bundle holds the rubrics, so a start on
+a kept edition scores them too. With no standard, every rubric in
+`rubrics/` is scored.
+
+### What a pass gives
+
+Each pass scores every rubric into a day: its score, what moved since the
+score kept for the day before, and the ranked actions. The last pass of a
+day replaces that day's score. With `history`, one score a rubric a day is
+kept in the `scores` table for `retention_days`; with none, the board
+keeps them in its process from its start. A score is a pure function of
+the pass, the rubric, and the exceptions the judge applied: the same
+inputs give the same bytes.
+
+Each move in the diff names its cause:
+
+- `estate`: what the measure covers changed, such as a subject that now
+  fails, or one that no longer does. The move lists them, `worse` and
+  `better`.
+- `evidence`: only what could be read changed. A source went unknown or
+  came back, or subjects could not be judged (`unread`) or could again
+  (`read`).
+- `rubric`: the new version adds, drops, or measures the criterion
+  another way, by the fingerprint of its points, measure, and bands.
+
+The actions are every criterion not met, the largest gain first, then the
+smallest effort, then the id. Each carries its what-if, the total with
+that criterion met, scored by the same code from the same readings, and
+the rules and open findings behind it. `top` is the first five together:
+their criteria, their gain, and the total with all five met.
+
+### The document-sync rule
+
+`trellis rubric render` writes a rubric's document as Markdown pages: how
+scoring works, a page per category with every criterion, and the change
+log. Every page says it is generated and starts with a marker that names
+the rubric, its version, and its hash,
+`<!-- trellis rubric platform v2 sha256:... -->`:
+
+```console
+$ trellis rubric render -out docs/rubric packs/rubrics/platform.yaml
+docs/rubric/index.md
+docs/rubric/delivery.md
+docs/rubric/catalog.md
+docs/rubric/enforcement.md
+docs/rubric/changes.md
+```
+
+Publish the pages into the rubric's `document` in Vantage, with a doc view
+that names them. Each pass the standard's reader reads that document's
+pages, the index first, and writes a `rubric` subject keyed by the
+rubric's id with fact `rubric`: `id`, `version`, `document`,
+`document_version`, the version the marker gives (0 with no marker), and
+`page`. The built-in `rubrics` pack's `rubric.document` rule fails a
+document that carries another version, or none, and says to render it
+again; a document that cannot be read is no data. The baseline set's line
+`rubrics.synced` is checked by it.
+
+### In the catalog
+
+The Orrery sink writes each score when the estate names the rubric roles:
+
+```yaml
+sinks:
+  orrery:
+    write:
+      assessment: plat_assessment                    # one per rubric and subject
+      assessment_category: plat_assessment_category  # one per category
+      assessment_criterion: plat_assessment_criterion  # one per criterion
+      rubric: plat_rubric                            # one per version of each rubric
+    rubric_scorecards:                               # optional: a scorecard per rubric
+      id: "trellis_rubric_{rubric}"                  # the default
+      link: "https://catalog.example.test/scorecards/{id}"   # where a person reads it
+```
+
+None is written unless named, and `rubric_scorecards` needs
+`assessment`. They are written under scope `trellis-rubrics`, so an
+assessment that leaves leaves the hub. The blueprints are in
+[`blueprints.yaml`](blueprints.yaml); other tools may write the same four.
+
+- **assessment**, keyed `<rubric>/<kind>/<key>`: `score`, `max`,
+  `better`, `weakest`, `evidence`, `rubric_version`, `rubric_hash`,
+  `last_scored`, `change_1d`, `checks` (each criterion's `pass`, `fail`,
+  or `unknown`, which the scorecard reads), `owner`, and links to the
+  `board`, the `document`, the `scorecard`, and the `report`. Its
+  `history` keeps the score for 730 days and `trend` draws it weekly over
+  104 weeks; `version_history` and `version_trend` mark each new version
+  on the same time line. It links to its subject, its owner, and its
+  rubric version.
+- **assessment_category**, keyed `<assessment>/<category>`: `points`,
+  `max`, `evidence`, `worst`, and its own history and trend.
+- **assessment_criterion**, keyed `<assessment>/<category>/<criterion>`:
+  `state`, `points`, `max`, `lost`, `gain`, `evidence`, `measure` and
+  `unit` (none when unknown, with `reason`), `action`, `effort`, `refs`,
+  `rule`, and `findings`.
+- **rubric**, keyed `<rubric>@v<version>`: one per entry of the change log,
+  with `changed`, `released`, `record`, `document`, and `current`; only
+  the current version carries its `hash`.
+
+A rubric's scorecard filters the assessments to its rubric, and its one
+level, `Met`, has a rule per criterion that reads the criterion's check.
+
+### The API
+
+The board serves the scores on the session port, behind the sign-in, and
+on the machine door to the callers `machine.callers` names, by token
+only:
+
+| Route | Answers |
+|---|---|
+| `GET /v1/rubrics` | `{refreshed_at, rubrics: [day]}`, every rubric's day |
+| `GET /v1/rubrics/{id}` | `{refreshed_at, score, diff, actions, document, history: {since, days, scores: [score]}}`, the last 7 days |
+| `GET /v1/rubrics/{id}/score` | `score` |
+| `GET /v1/rubrics/{id}/diff` | `diff` |
+| `GET /v1/rubrics/{id}/actions` | `actions` |
+| `GET /v1/rubrics/{id}/history?days=` | `{since, days, scores}`, from 1 to 731 days |
+
+A rubric the board does not score is `404`; a history it cannot read is
+`503`. The shapes:
+
+```json
+{
+  "score": {
+    "rubric": "platform", "title": "Platform build", "version": 2, "hash": "sha256:...",
+    "better": "higher", "max": 100, "subject": { "kind": "organization", "key": "acme" },
+    "day": "2026-12-02", "at": "2026-12-02T09:00:00Z",
+    "total": 65, "evidence": 100, "weakest": "enforcement",
+    "categories": [{ "id": "delivery", "title": "Delivery", "max": 40, "points": 30, "evidence": 100, "worst": "self-describing" }],
+    "criteria": [{
+      "id": "agents-md", "category": "delivery", "title": "Repositories carry their instructions",
+      "state": "met", "measure": 96, "unit": "%", "max": 20, "points": 20, "lost": 0, "evidence": 100,
+      "reading": { "known": true, "value": 96, "pass": 24, "fail": 1, "unknown": 0,
+                   "failing": [{ "kind": "repository", "key": "acme/web" }],
+                   "rules": ["build.agents-md", "build.claude-md"], "findings": 1 },
+      "digest": "1f0c..."
+    }]
+  },
+  "diff": {
+    "rubric": "platform", "from": "2026-12-01", "to": "2026-12-02", "from_version": 2, "to_version": 2,
+    "from_total": 75, "to_total": 65, "change": -10,
+    "moves": [{
+      "criterion": "self-describing", "category": "delivery", "title": "Apps describe themselves",
+      "cause": "estate", "from": { "state": "met", "measure": 92, "points": 20 },
+      "to": { "state": "partial", "measure": 80, "points": 10 }, "change": -10,
+      "worse": [{ "kind": "repository", "key": "acme/api" }], "why": "1 now fail and 0 no longer do"
+    }]
+  },
+  "actions": {
+    "rubric": "platform", "version": 2, "total": 65,
+    "actions": [{
+      "criterion": "lines-checked", "category": "enforcement", "title": "The standard is checked, not only written",
+      "state": "partial", "action": "Turn on a pack for every line of the standard that no running rule checks.",
+      "effort": "L", "refs": ["baseline"], "findings": 0, "gain": 15, "what_if": 80
+    }],
+    "top": { "criteria": ["lines-checked", "apps-owned", "self-describing"], "gain": 35, "what_if": 100 }
+  },
+  "document": "https://vantage.example.org/w/acme/platform-rubric"
+}
+```
+
+The board's Scores view shows each rubric: its score, evidence, weakest
+category, and actions to do; each category; what moved since the day
+before; the ranked actions with their what-ifs; and the top five. `trellis
+once` prints each rubric's total, each criterion, and each action.
 
 ## Its own telemetry
 

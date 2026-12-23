@@ -15,47 +15,79 @@ import (
 	"github.com/orchard-suite/trellis/internal/config"
 	"github.com/orchard-suite/trellis/internal/history"
 	"github.com/orchard-suite/trellis/internal/pack"
+	"github.com/orchard-suite/trellis/internal/rubric"
 	"github.com/orchard-suite/trellis/internal/sources"
 	"github.com/orchard-suite/trellis/internal/sources/vantage"
 	"github.com/orchard-suite/trellis/internal/standard"
 )
 
+// estatePlan is what the board judges and scores with.
+type estatePlan struct {
+	packs board.Packs
+	// exceptions is the standard's source, nil with no standard.
+	exceptions *sources.Named
+	// rubrics are the rubrics in force, and document where a person reads
+	// one's document.
+	rubrics  func() []*rubric.Rubric
+	document func(*rubric.Rubric) string
+}
+
 // estatePacks is what the board judges with: the standard's edition as
 // installed, with the hub's exceptions as a source, when the settings name
 // a standard; else packs.on. A folder of trial packs is laid over either.
-func estatePacks(ctx context.Context, cfg *config.Config, extra string, count standard.Counter, keeper standard.Keeper, log *slog.Logger) (board.Packs, *sources.Named, error) {
+// The rubrics scored are the edition's, or, with no standard, every rubric
+// in the packs folder, held to its fixtures at start.
+func estatePacks(ctx context.Context, cfg *config.Config, extra string, count standard.Counter, keeper standard.Keeper, log *slog.Logger) (*estatePlan, error) {
 	var trial *pack.Set
 	if extra != "" {
 		t, err := pack.Load(os.DirFS(extra), "", nil)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		trial = t
+	}
+	lib, err := library(cfg.Packs.Dir)
+	if err != nil {
+		return nil, err
 	}
 	if cfg.Standard == nil {
 		set, err := pack.Load(trellis.Packs(), cfg.Packs.Dir, cfg.Packs.On)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
+		set.Standard = lib.StandardLines(nil)
 		if trial != nil {
 			set.Add(trial)
 		}
-		return board.Fixed{Set: set}, nil, nil
-	}
-	lib, err := library(cfg.Packs.Dir)
-	if err != nil {
-		return nil, nil, err
+		rubrics, cases, err := lib.Rubrics()
+		if err != nil {
+			return nil, err
+		}
+		problems := rubric.Test(rubrics, cases)
+		for _, r := range rubrics {
+			problems = append(problems, rubric.Refer(r, set)...)
+		}
+		if len(problems) > 0 {
+			return nil, fmt.Errorf("rubrics refused: %s", strings.Join(problems, "; "))
+		}
+		return &estatePlan{packs: board.Fixed{Set: set}, rubrics: func() []*rubric.Rubric { return rubrics }}, nil
 	}
 	client := standard.NewClient(cfg.Standard.URL, cfg.Standard.Token)
 	inst, err := standard.NewInstaller(ctx, lib, client, cfg.Standard.Scope, count, keeper, log)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	src := &sources.Named{Name: vantage.Name, Type: vantage.Name, MaxAge: sources.DefaultMaxAge, Source: &vantage.Source{Client: client, MaxAge: sources.DefaultMaxAge}}
+	src := &sources.Named{Name: vantage.Name, Type: vantage.Name, MaxAge: sources.DefaultMaxAge, Source: &vantage.Source{Client: client, MaxAge: sources.DefaultMaxAge, Rubrics: inst.Rubrics}}
+	plan := &estatePlan{packs: inst, exceptions: src, rubrics: inst.Rubrics, document: func(r *rubric.Rubric) string {
+		if r.Document == "" {
+			return ""
+		}
+		return client.DocumentURL(r.Document)
+	}}
 	if trial != nil {
-		return withTrial{inst, trial}, src, nil
+		plan.packs = withTrial{inst, trial}
 	}
-	return inst, src, nil
+	return plan, nil
 }
 
 // kept keeps the installed edition in the board's history database.
@@ -96,7 +128,7 @@ func (w withTrial) Packs(ctx context.Context) *pack.Set { return w.lay(w.Install
 func (w withTrial) Current() *pack.Set                  { return w.lay(w.Installer.Current()) }
 
 func (w withTrial) lay(s *pack.Set) *pack.Set {
-	out := &pack.Set{Packs: append([]*pack.Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines, Fed: s.Fed}
+	out := &pack.Set{Packs: append([]*pack.Pack{}, s.Packs...), Params: s.Params, Lines: s.Lines, Fed: s.Fed, Standard: s.Standard}
 	out.Add(w.trial)
 	return out
 }

@@ -1,0 +1,8 @@
+# The rubrics pack's rule judged three times: a document that carries an
+# older version, one that carries the installed one, and one not read.
+now: 2026-11-04T12:00:00Z
+rules:
+  rubric.document:
+    fail: { rubric: { id: platform-build, version: 3, document: acme/platform-rubric, document_version: 2 } }
+    pass: { rubric: { id: platform-build, version: 3, document: acme/platform-rubric, document_version: 3 } }
+    nodata: {}

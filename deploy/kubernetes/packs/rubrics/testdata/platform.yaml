@@ -1,0 +1,25 @@
+# The platform rubric's cases: for every criterion a reading that fails,
+# one that passes, and one no source could read. A share is its counts
+# (pass, fail, unknown); a query's number is value. An empty case is no
+# data.
+criteria:
+  agents-md:
+    fail: { pass: 7, fail: 3 }
+    pass: { pass: 20, fail: 0 }
+    nodata: {}
+  self-describing:
+    fail: { pass: 5, fail: 5 }
+    pass: { pass: 10 }
+    nodata: { unknown: 0 }
+  apps-owned:
+    fail: { pass: 6, fail: 2, unknown: 2 }
+    pass: { pass: 19, fail: 1 }
+    nodata: {}
+  stale-apps:
+    fail: { value: 2 }
+    pass: { value: 0 }
+    nodata: {}
+  lines-checked:
+    fail: { pass: 4, fail: 4 }
+    pass: { pass: 10 }
+    nodata: {}

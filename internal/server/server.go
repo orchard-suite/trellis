@@ -4,8 +4,8 @@
 //     the sign-in proxy's headers, so only that proxy may reach it.
 //   - Machine: the machine door. Bearer tokens only, never identity
 //     headers: /healthz and /readyz for the kubelet with no token, and the
-//     judge of one change, POST /v1/judge, for the callers the settings
-//     name.
+//     judge of one change, POST /v1/judge, and the rubric scores,
+//     GET /v1/rubrics, for the callers the settings name.
 //   - Control: a pass on demand for trellis refresh. It listens on loopback
 //     only, so whoever may exec into the pod may ask, and nobody else.
 package server
@@ -123,6 +123,7 @@ func (s *Server) Session() http.Handler {
 	handle("GET /v1/subject", http.HandlerFunc(s.subject))
 	handle("GET /v1/rules", http.HandlerFunc(s.rulesPage))
 	handle("GET /v1/history", http.HandlerFunc(s.historyJSON))
+	s.rubricRoutes(handle)
 	handle("POST /v1/refresh", change(http.HandlerFunc(s.refreshNow)))
 	handle("POST /api/telemetry", change(s.relay))
 	// A device fetches the icon and the manifest without a session when a
@@ -161,6 +162,7 @@ func appFile(name, contentType string) http.Handler {
 func (s *Server) Machine() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/judge", s.bearer(http.HandlerFunc(s.judgeNow)))
+	s.rubricRoutes(func(pattern string, h http.Handler) { mux.Handle(pattern, s.bearer(h)) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.cfg.Version})
 	})

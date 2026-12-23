@@ -1,0 +1,164 @@
+package rubric
+
+import "fmt"
+
+// Cause is why a criterion moved.
+type Cause string
+
+const (
+	// ByEstate: what the measure covers changed, such as a subject that
+	// now fails or a line a rule now checks.
+	ByEstate Cause = "estate"
+	// ByEvidence: what could be read changed: a source went unknown, or
+	// came back.
+	ByEvidence Cause = "evidence"
+	// ByRubric: the rubric's new version measures it another way, adds
+	// it, or drops it.
+	ByRubric Cause = "rubric"
+)
+
+// Diff is what moved between the score kept before and this one.
+type Diff struct {
+	Rubric string `json:"rubric"`
+	// From is the day of the score compared with, "" when there is none.
+	From        string  `json:"from"`
+	To          string  `json:"to"`
+	FromVersion int     `json:"from_version,omitempty"`
+	ToVersion   int     `json:"to_version"`
+	FromTotal   float64 `json:"from_total"`
+	ToTotal     float64 `json:"to_total"`
+	// Change is the total's move the better way: above 0 is better.
+	Change float64 `json:"change"`
+	Moves  []Move  `json:"moves"`
+}
+
+// Move is one criterion that moved, and why.
+type Move struct {
+	Criterion string `json:"criterion"`
+	Category  string `json:"category"`
+	Title     string `json:"title"`
+	Cause     Cause  `json:"cause"`
+	// From and To are where it stood; nil when the version added or
+	// dropped it.
+	From *Side `json:"from"`
+	To   *Side `json:"to"`
+	// Change is its points' move the better way.
+	Change float64 `json:"change"`
+	// Better now pass, Worse now fail, Unread could not be judged now,
+	// and Read could be judged again.
+	Better []Thing `json:"better,omitempty"`
+	Worse  []Thing `json:"worse,omitempty"`
+	Unread []Thing `json:"unread,omitempty"`
+	Read   []Thing `json:"read,omitempty"`
+	Why    string  `json:"why"`
+}
+
+// Side is where a criterion stood on one day.
+type Side struct {
+	State   State    `json:"state"`
+	Measure *float64 `json:"measure"`
+	Points  float64  `json:"points"`
+}
+
+func sideOf(c CriterionScore) *Side {
+	return &Side{State: c.State, Measure: c.Measure, Points: c.Points}
+}
+
+// Compare says what moved from prev to cur, criterion by criterion, by id
+// across versions. A criterion the new version added, dropped, or measures
+// another way moved because of the rubric; otherwise it moved because of
+// the estate, or, when what moved is only what could be read, the
+// evidence. Each move names the subjects behind it.
+func Compare(prev *Score, cur Score) Diff {
+	d := Diff{Rubric: cur.Rubric, To: cur.Day, ToVersion: cur.Version, ToTotal: cur.Total, Moves: []Move{}}
+	if prev == nil {
+		return d
+	}
+	d.From, d.FromVersion, d.FromTotal = prev.Day, prev.Version, prev.Total
+	d.Change = gain(cur.Better, prev.Total, cur.Total)
+	versioned := prev.Version != cur.Version || prev.Hash != cur.Hash
+	before := map[string]CriterionScore{}
+	for _, c := range prev.Criteria {
+		before[c.ID] = c
+	}
+	seen := map[string]bool{}
+	for _, c := range cur.Criteria {
+		seen[c.ID] = true
+		was, ok := before[c.ID]
+		if !ok {
+			d.Moves = append(d.Moves, Move{Criterion: c.ID, Category: c.Category, Title: c.Title, Cause: ByRubric, To: sideOf(c), Change: gain(cur.Better, 0, c.Points), Why: fmt.Sprintf("v%d adds it", cur.Version)})
+			continue
+		}
+		if m, moved := move(was, c, cur.Better, versioned, cur.Version); moved {
+			d.Moves = append(d.Moves, m)
+		}
+	}
+	for _, c := range prev.Criteria {
+		if !seen[c.ID] {
+			d.Moves = append(d.Moves, Move{Criterion: c.ID, Category: c.Category, Title: c.Title, Cause: ByRubric, From: sideOf(c), Change: gain(cur.Better, c.Points, 0), Why: fmt.Sprintf("v%d drops it", cur.Version)})
+		}
+	}
+	return d
+}
+
+func move(was, now CriterionScore, b Better, versioned bool, version int) (Move, bool) {
+	m := Move{Criterion: now.ID, Category: now.Category, Title: now.Title, From: sideOf(was), To: sideOf(now), Change: gain(b, was.Points, now.Points)}
+	failed, unread := set(was.Reading.Failing), set(was.Reading.Unread)
+	fails, unreads := set(now.Reading.Failing), set(now.Reading.Unread)
+	for _, t := range now.Reading.Failing {
+		if !failed[t] && !unread[t] {
+			m.Worse = append(m.Worse, t)
+		}
+	}
+	for _, t := range was.Reading.Failing {
+		if !fails[t] && !unreads[t] {
+			m.Better = append(m.Better, t)
+		}
+	}
+	for _, t := range now.Reading.Unread {
+		if !unread[t] {
+			m.Unread = append(m.Unread, t)
+		}
+	}
+	for _, t := range was.Reading.Unread {
+		if !unreads[t] {
+			m.Read = append(m.Read, t)
+		}
+	}
+	measured := !sameMeasure(was.Measure, now.Measure)
+	moved := was.State != now.State || was.Points != now.Points || measured || was.Digest != now.Digest ||
+		len(m.Worse)+len(m.Better)+len(m.Unread)+len(m.Read) > 0
+	if !moved {
+		return m, false
+	}
+	switch {
+	case versioned && was.Digest != now.Digest:
+		m.Cause, m.Why = ByRubric, fmt.Sprintf("v%d measures it another way", version)
+	case was.State == Unknown && now.State != Unknown:
+		m.Cause, m.Why = ByEvidence, "its measure could be read again"
+	case now.State == Unknown:
+		m.Cause, m.Why = ByEvidence, "its measure could not be read: "+now.Reading.Reason
+	case len(m.Worse)+len(m.Better) > 0:
+		m.Cause, m.Why = ByEstate, fmt.Sprintf("%d now fail and %d no longer do", len(m.Worse), len(m.Better))
+	case len(m.Unread)+len(m.Read) > 0:
+		m.Cause, m.Why = ByEvidence, fmt.Sprintf("%d could not be judged and %d could again", len(m.Unread), len(m.Read))
+	default:
+		m.Cause, m.Why = ByEstate, "what it measures changed"
+	}
+	return m, true
+}
+
+func sameMeasure(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func set(ts []Thing) map[Thing]bool {
+	out := make(map[Thing]bool, len(ts))
+	for _, t := range ts {
+		out[t] = true
+	}
+	return out
+}

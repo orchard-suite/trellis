@@ -185,3 +185,58 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 	}
 	return nil
 }
+
+// DocumentURL is where a person reads a document, named workspace/doc.
+func (c *Client) DocumentURL(doc string) string {
+	return c.base + "/w/" + doc
+}
+
+// Pages are the paths of the Markdown pages of a document's head
+// version, the document named workspace/doc.
+func (c *Client) Pages(ctx context.Context, doc string) ([]string, error) {
+	ws, name, ok := strings.Cut(doc, "/")
+	if !ok {
+		return nil, fmt.Errorf("document %q is not workspace/doc", doc)
+	}
+	var got struct {
+		Pages []struct {
+			Path string `json:"path"`
+		} `json:"pages"`
+	}
+	if err := c.get(ctx, "/api/v1/workspaces/"+url.PathEscape(ws)+"/documents/"+url.PathEscape(name)+"/pages", &got); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(got.Pages))
+	for _, p := range got.Pages {
+		out = append(out, p.Path)
+	}
+	return out, nil
+}
+
+// Page is one page of a document's head version, as Markdown text.
+func (c *Client) Page(ctx context.Context, doc, path string) (string, error) {
+	ws, name, ok := strings.Cut(doc, "/")
+	if !ok {
+		return "", fmt.Errorf("document %q is not workspace/doc", doc)
+	}
+	p := "/api/v1/workspaces/" + url.PathEscape(ws) + "/documents/" + url.PathEscape(name) + "/pages?path=" + url.QueryEscape(path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+p, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "text/markdown")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return "", err
+	}
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GET %s: %s", p, res.Status)
+	}
+	return string(body), nil
+}

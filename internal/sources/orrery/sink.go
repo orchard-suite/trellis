@@ -24,10 +24,11 @@ import (
 )
 
 // Scope is the hub scope every finding and verdict is written under;
-// PackScope is the packs'.
+// PackScope is the packs', and RubricScope the assessments' and rubrics'.
 const (
-	Scope     = "trellis"
-	PackScope = "trellis-packs"
+	Scope       = "trellis"
+	PackScope   = "trellis-packs"
+	RubricScope = "trellis-rubrics"
 )
 
 // Write names the blueprints trellis writes into, by their role in
@@ -51,6 +52,14 @@ type Write struct {
 	Waiver string `yaml:"waiver"`
 	// Verdicts writes one verdict per subject and tiered pack; on unless false.
 	Verdicts *bool `yaml:"verdicts"`
+	// Assessment, AssessmentCategory, AssessmentCriterion, and Rubric are
+	// the blueprints each rubric's score is written into: one assessment
+	// per rubric and subject, its categories and criteria, and one entity
+	// per rubric version. Each is written only when named.
+	Assessment          string `yaml:"assessment"`
+	AssessmentCategory  string `yaml:"assessment_category"`
+	AssessmentCriterion string `yaml:"assessment_criterion"`
+	Rubric              string `yaml:"rubric"`
 }
 
 // roles are the ids blueprints.yaml uses for what trellis writes.
@@ -62,6 +71,11 @@ const (
 	rolePillar   = "pillar"
 	roleRule     = "rule"
 	roleWaiver   = "waiver"
+
+	roleAssessment = "assessment"
+	roleCategory   = "assessment_category"
+	roleCriterion  = "assessment_criterion"
+	roleRubric     = "rubric"
 )
 
 func (w Write) named() map[string]string {
@@ -79,6 +93,11 @@ func (w Write) named() map[string]string {
 		rolePillar:   w.Pillar,
 		roleRule:     w.Rule,
 		roleWaiver:   w.Waiver,
+
+		roleAssessment: w.Assessment,
+		roleCategory:   w.AssessmentCategory,
+		roleCriterion:  w.AssessmentCriterion,
+		roleRubric:     w.Rubric,
 	}
 }
 
@@ -139,8 +158,10 @@ type Sink struct {
 	scorecards *Scorecards
 	put        map[string]string
 	refused    map[string]bool
-	metrics    *meter.Metrics
-	log        *slog.Logger
+	// rubricCards, when set, puts a scorecard per rubric.
+	rubricCards *RubricCards
+	metrics     *meter.Metrics
+	log         *slog.Logger
 }
 
 // NewSink writes with a source token registered for what Write names.
@@ -162,7 +183,7 @@ func NewSink(client *Client, boardURL string, blueprintsYAML []byte, write Write
 	}
 	names := write.named()
 	verdicts := write.Verdicts == nil || *write.Verdicts
-	titles := map[string]string{roleSecurity: "Security findings", rolePlatform: "Platform findings", roleVerdict: "Verdicts", roleWaiver: "Waivers"}
+	titles := map[string]string{roleSecurity: "Security findings", rolePlatform: "Platform findings", roleVerdict: "Verdicts", roleWaiver: "Waivers", roleAssessment: "Assessments"}
 	inverse := map[string]string{}
 	var roles []map[string]any
 	for _, bp := range file.Blueprints {
@@ -493,7 +514,14 @@ func (s *Sink) Push(ctx context.Context, snap *board.Snapshot) error {
 		s.log.ErrorContext(ctx, "orrery pack record failed", "error", err)
 		errs = append(errs, fmt.Errorf("orrery pack record: %w", err))
 	}
-	errs = append(errs, s.putScorecards(ctx, snap))
+	if s.writesRubrics() {
+		assessed := s.Assessments(snap)
+		if _, err := s.client.Snapshot(ctx, RubricScope, assessed); err != nil {
+			s.log.ErrorContext(ctx, "orrery assessment write failed", "error", err, "entities", len(assessed))
+			errs = append(errs, fmt.Errorf("orrery assessments: %w", err))
+		}
+	}
+	errs = append(errs, s.putScorecards(ctx, snap), s.putRubricCards(ctx, snap))
 	return errors.Join(errs...)
 }
 

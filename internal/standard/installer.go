@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/trellis/internal/pack"
+	"github.com/orchard-suite/trellis/internal/rubric"
 )
 
 // Counter counts each install by outcome: installed, refused, unread, or
@@ -51,6 +52,8 @@ type Status struct {
 	// Fed are the packs the edition names as brought by a source, as
 	// pack@source.
 	Fed []string `json:"fed,omitempty"`
+	// Rubrics are the rubrics the edition pins, as id@vN.
+	Rubrics []string `json:"rubrics,omitempty"`
 	// Refused is the last edition refused, while it is the newest.
 	Refused *Refusal `json:"refused,omitempty"`
 	// ReadError is why the last read of the hub failed, "" when it did not.
@@ -123,6 +126,7 @@ func (i *Installer) fallBack(ctx context.Context, cause error, note func(*Status
 	i.mu.Lock()
 	i.cur, i.kept = in, true
 	i.status.Edition, i.status.Hash, i.status.Baseline, i.status.Fed, i.status.InstalledAt = in.Edition, in.Hash, in.Baseline, in.Fed, b.KeptAt
+	i.status.Rubrics = rubricRefs(in.Rubrics)
 	note(&i.status)
 	i.status.Degraded = fmt.Sprintf("judging by the kept edition %s: %v", b.Ref(), cause)
 	i.mu.Unlock()
@@ -179,6 +183,7 @@ func (i *Installer) take(ctx context.Context, in *Installed, ed *Edition, now ti
 	i.mu.Lock()
 	i.cur, i.kept = in, false
 	i.status.Edition, i.status.Hash, i.status.Baseline, i.status.Fed, i.status.InstalledAt, i.status.Refused = in.Edition, in.Hash, in.Baseline, in.Fed, now, nil
+	i.status.Rubrics = rubricRefs(in.Rubrics)
 	i.status.ReadAt = now
 	i.status.Degraded = ""
 	i.mu.Unlock()
@@ -214,6 +219,21 @@ func (i *Installer) Current() *pack.Set {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.cur.Set
+}
+
+// Rubrics are the rubrics the edition in force pins.
+func (i *Installer) Rubrics() []*rubric.Rubric {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.cur.Rubrics
+}
+
+func rubricRefs(rs []*rubric.Rubric) []string {
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, r.Ref())
+	}
+	return out
 }
 
 // Status is where the standard stands now.

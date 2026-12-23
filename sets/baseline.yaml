@@ -8,7 +8,7 @@ set: baseline
 title: Baseline
 about: What every estate's software is held to on its first day
 baseline: true
-packs: [security, build, delivery, interfaces, telemetry, catalog, alerts, access]
+packs: [security, build, delivery, interfaces, telemetry, catalog, alerts, access, rubrics]
 lines:
   - id: security.baseline
     area: Security
@@ -88,3 +88,9 @@ lines:
     binds: [people]
     line: Who holds access to the estate's applications is kept clean and reviewed.
     checked_by: [access.hygiene, access.reviewed]
+  - id: rubrics.synced
+    area: Standard
+    binding: must
+    binds: [people]
+    line: Every rubric's document carries the version of the rubric the estate is scored by.
+    checked_by: [rubrics.synced]

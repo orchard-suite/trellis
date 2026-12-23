@@ -56,6 +56,16 @@ CREATE TABLE IF NOT EXISTS pack_versions (
   since   timestamptz NOT NULL,
   PRIMARY KEY (pack, since)
 );
+CREATE TABLE IF NOT EXISTS scores (
+  rubric   text NOT NULL,
+  day      date NOT NULL,
+  version  int  NOT NULL,
+  hash     text NOT NULL,
+  total    double precision NOT NULL,
+  evidence double precision NOT NULL,
+  score    jsonb NOT NULL,
+  PRIMARY KEY (rubric, day)
+);
 CREATE TABLE IF NOT EXISTS kept_editions (
   scope   text PRIMARY KEY,
   bundle  jsonb NOT NULL,
@@ -356,11 +366,14 @@ func (p *Postgres) Pack(ctx context.Context, pack string, since time.Time) ([]Da
 	return days, err
 }
 
-// Prune drops spans that closed, and days, before cutoff.
+// Prune drops spans that closed, days, and scores, before cutoff.
 func (p *Postgres) Prune(ctx context.Context, cutoff time.Time) error {
 	if _, err := p.pool.Exec(ctx, `DELETE FROM spans WHERE closed_at < $1`, cutoff); err != nil {
 		return err
 	}
-	_, err := p.pool.Exec(ctx, `DELETE FROM days WHERE day < $1::date`, cutoff)
+	if _, err := p.pool.Exec(ctx, `DELETE FROM days WHERE day < $1::date`, cutoff); err != nil {
+		return err
+	}
+	_, err := p.pool.Exec(ctx, `DELETE FROM scores WHERE day < $1::date`, cutoff)
 	return err
 }

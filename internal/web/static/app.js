@@ -1,6 +1,6 @@
 // The board's shell: one fetch of /v1/board for the verdicts and rules and one
 // of /v1/findings for the rows, a sidebar, a top bar, the view the URL names,
-// and the inspector. State lives in the URL (?view=&pack=&kind=&rule=
+// and the inspector, with /v1/rubrics for the Scores view. State lives in the URL (?view=&pack=&kind=&rule=
 // &severity=&pillar=&level=&owner=&state=&overdue=1&q=&open=), so a link opens
 // the same view. An older link with only ?pack= or ?rule= opens Findings, and
 // one with waived=1 opens the waived findings.
@@ -8,6 +8,7 @@ import { el, add, button, icon, num, ago, levelChip, tooltips, learn, pctOf, CLE
 import { overview, rulesView, waiversView, ownersView } from './views.js';
 import { findingsView, subjectsView } from './lists.js';
 import { inspector } from './inspector.js';
+import { scoresView } from './scores.js';
 
 const VIEWS = {
   overview: { title: 'Overview', icon: 'overview', draw: overview },
@@ -16,6 +17,7 @@ const VIEWS = {
   owners: { title: 'Owners', icon: 'owners', draw: ownersView },
   rules: { title: 'Rules', icon: 'rules', draw: rulesView },
   waivers: { title: 'Waivers', icon: 'waivers', draw: waiversView },
+  scores: { title: 'Scores', icon: 'score', draw: scoresView },
 };
 const KEYS = ['view', 'pack', 'kind', 'rule', 'severity', 'pillar', 'level', 'owner', 'state', 'q', 'open'];
 
@@ -27,6 +29,7 @@ let readyReported = false;
 const ctx = {
   board: null,
   data: null,
+  scores: null,
   rules: new Map(),
   state: read(),
   /** Change the state and draw. A change of view starts at the top. */
@@ -75,11 +78,12 @@ async function getJSON(path) {
 
 async function load() {
   try {
-    const [board, data] = await Promise.all([getJSON('/v1/board'), getJSON('/v1/findings')]);
+    const [board, data, scores] = await Promise.all([getJSON('/v1/board'), getJSON('/v1/findings'), getJSON('/v1/rubrics')]);
     learn(board);
     if (ctx.board && ctx.board.refreshed_at !== board.refreshed_at) ctx.inspect.forget();
     ctx.board = board;
     ctx.data = data;
+    ctx.scores = scores;
     ctx.rules = new Map(board.rules.map((r) => [r.id, r]));
     if (!faro) initFaro();
     draw();
@@ -104,6 +108,7 @@ function navLink(key) {
   if (b && key === 'owners' && b.owners.length) a.append(el('span', 'n', num(b.owners.length)));
   if (b && key === 'rules') a.append(el('span', 'n', num(b.rules.length)));
   if (b && key === 'waivers' && b.waivers.length) a.append(el('span', 'n', num(b.waivers.length)));
+  if (b && key === 'scores' && ctx.scores && ctx.scores.rubrics.length) a.append(el('span', 'n', num(ctx.scores.rubrics.length)));
   a.addEventListener('click', (e) => {
     if (e.metaKey || e.ctrlKey) return;
     e.preventDefault();
