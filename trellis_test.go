@@ -344,3 +344,50 @@ func TestAQuietLogStreamSaysNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestAnAPINamesItsDefinitionByLinkOrInline holds the interfaces pack to
+// one reading of a named definition: a link, or a definition the catalog
+// holds inline, with a null or empty one naming nothing.
+func TestAnAPINamesItsDefinitionByLinkOrInline(t *testing.T) {
+	set, err := pack.Load(Packs(), "", []string{"interfaces"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	unreadable := map[string]any{"format": "", "error": "it broke"}
+	for _, c := range []struct {
+		rule, name string
+		api        map[string]any
+		def        map[string]any
+		want       pack.Status
+		detail     string
+	}{
+		{"api.definition", "link", map[string]any{"kind": "rest", "spec": "https://example.test/openapi.json"}, nil, pack.Pass, ""},
+		{"api.definition", "inline object", map[string]any{"kind": "rest", "spec": "", "definition": map[string]any{"openapi": "3.1.0"}}, nil, pack.Pass, ""},
+		{"api.definition", "null inline", map[string]any{"kind": "rest", "spec": "", "definition": nil}, nil, pack.Fail, "the catalog names no definition for this rest API"},
+		{"api.definition", "blank inline", map[string]any{"kind": "rest", "definition": ""}, nil, pack.Fail, "the catalog names no definition for this rest API"},
+		{"api.definition", "nothing read", map[string]any{"kind": "rest", "spec": nil, "definition": nil}, nil, pack.NoData, "the catalog was not read"},
+		{"api.definition-unread", "link", map[string]any{"kind": "rest", "spec": "https://example.test/openapi.json", "definition": "openapi: 3.1.0"}, unreadable, pack.Fail, "https://example.test/openapi.json: it broke"},
+		{"api.definition-unread", "inline", map[string]any{"kind": "rest", "definition": "openapi: ["}, unreadable, pack.Fail, "the inline definition: it broke"},
+		{"api.definition-unread", "unnamed", map[string]any{"kind": "rest", "spec": "", "definition": map[string]any{}}, nil, pack.NotApplicable, "it names no definition"},
+		{"api.versioned", "unnamed", map[string]any{"kind": "rest", "spec": ""}, nil, pack.NotApplicable, "it names no definition"},
+	} {
+		r, ok := set.Rule(c.rule)
+		if !ok {
+			t.Fatalf("no rule %s", c.rule)
+		}
+		s := estate.New(now).Writer("fixture").Subject(r.Kind, "example", "example")
+		if err := s.Set("api", c.api); err != nil {
+			t.Fatal(err)
+		}
+		if c.def != nil {
+			if err := s.Set("definition", c.def); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res := r.Judge(pack.Prepare(s.Subject, now, nil), judge.Merge(set)["interfaces"])
+		if res.Status != c.want || (c.detail != "" && res.Detail != c.detail) {
+			t.Errorf("%s, %s: answered %s: %q, want %s: %q", c.rule, c.name, res.Status, res.Detail, c.want, c.detail)
+		}
+	}
+}

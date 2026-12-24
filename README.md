@@ -249,6 +249,27 @@ Retiring a whole major version once a newer one ships beside it is not one.
 An MCP server and a web page are n/a, and a definition in another language
 than OpenAPI is no data for the shape rules.
 
+A catalog that reads its APIs from a gateway often holds each API's
+definition itself, with no link a fetcher can reach. The estate's mapping
+hands that document over as the `api` fact's `definition`: an object, or a
+string of JSON or YAML. The `definitions` source parses it as it parses a
+fetched one, and the rules judge it the same way:
+
+```yaml
+- kind: api
+  blueprint: gateway_api
+  fact: api
+  fields:
+    kind: entity.fields.?protocol.orValue(null)
+    spec: entity.fields.?spec.orValue("")
+    definition: entity.fields.?openapi.orValue(null)
+```
+
+When an API has both, the link wins. The link is the file kept with the
+code, which `check` reads from the checkout and compares across releases,
+so the board and the pipeline judge the same document; the inline copy is
+what a gateway serves of it.
+
 ### The telemetry pack
 
 One short declaration per service says what it is:
@@ -311,7 +332,7 @@ page of the host through the edge.
 | `cloudflare_access` | Every API token a Cloudflare `account` owns, with a `token` that holds Account API Tokens Read: names and policies, never a value | one `principal` per token (key `cloudflare/<token id>`), with `principal` (`system: cloudflare`) and `edge_access`: its name, status, the permission groups its allow policies give, and `writes`, those that do not only read. A token that cannot list tokens is a gap |
 | `signing` | The registry, through sigstore | each image's `signing`: a keyless signature by the trusted identity, and an SBOM attestation |
 | `github` | Each repository on GitHub: its visibility, its tree on the default branch, and its build files, each fetched once by its hash | `forge` (`private`, `empty`, `files`) and `build` |
-| `definitions` | Each API's definition at its link | `definition` |
+| `definitions` | Each API's definition at its link (`api.spec`), or held inline by the catalog (`api.definition`) when it names no link | `definition`: its `format`, why it could not be read (`error`), and for OpenAPI the facts the shape rules judge (`openapi`) |
 | `telemetry` | Declarations, then Prometheus, Loki, and Tempo | services with `telemetry` |
 | `alertrules` | A Prometheus's loaded alerting rules (`prometheus`), and for each series selector their queries use, its series over `lookback` (7 days) | one `alert_rule` subject per rule with `alert`: its name, group, file, query, wait (`for_seconds`) and own labels; each selector with its series, whether it is `optional` (only on the right of `unless`), and when it selected nothing, its metric's series and each matcher's alone; and the labels every alert it raises carries (`keeps`) and that some may carry (`may_keep`), worked out from the query and the labels each selector's series carry |
 | `graft` | A request desk's program file, at a path or an address (`program_file`), and the catalog hub (`hub`, `token`) for the lanes and runners it names. The token needs `posture.read`, which lists every action, and must see the blueprint the lane actions run on | the program (`graft_program`: `trusted`, its lanes by flag, `small_fix_lines`, `spend_usd`, `hours_schedule`, each as the file says and zero or empty when left out), each repository (`graft_repository`: its `protected` paths beyond `graft.yaml`), each lane (`graft_lane` from the file, and `lane_action` from the hub: whether it `exists`, `everyone`, the count of `grants` and `audiences`, `home`, `approval`, each rule's `who`, `owns`, `where`, and `approval` as `none`, `other`, or `self`, and its `tiers`), and each runner a name has in a tier (`graft_runner`: its `id` and its `twin` in the other tier, and `runner_source` from the hub: whether it `exists` and `serves`, with the rule's `tiers`, `sources`, and `on`) |

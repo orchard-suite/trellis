@@ -2,8 +2,10 @@
 # fails, one it passes, and one it can say nothing about. Each case is the
 # subject's facts. trellis_test.go holds every rule to its three answers.
 now: 2026-11-04T12:00:00Z
+# The shape rules' subject holds its definition inline, as a gateway hands
+# it over; the no-data cases name theirs by a link.
 shape: &shape
-  api: { kind: rest, spec: https://example.test/openapi.json, service: github/example/app }
+  api: { kind: rest, service: github/example/app, definition: { openapi: 3.1.0, info: { title: Things, version: "1" }, paths: {} } }
   definition:
     format: openapi
     error: ""
@@ -17,13 +19,13 @@ shape: &shape
         - { name: GET /v1/health, id: health, described: true, versioned: true, open: true, open_on_purpose: true, errors: ["503"] }
 rules:
   api.definition:
-    fail: { api: { kind: rest, spec: "" } }
-    pass: { api: { kind: rest, spec: https://example.test/openapi.json } }
+    fail: { api: { kind: rest, spec: "", definition: {} } }
+    pass: { api: { kind: rest, definition: "openapi: 3.1.0\npaths: {}\n" } }
     nodata: { api: { kind: rest } }
   api.definition-unread:
-    fail: { api: { kind: rest, spec: https://example.test/openapi.json }, definition: { format: "", error: example.test answered 404 Not Found } }
+    fail: { api: { kind: rest, definition: "openapi: [3.1.0\n" }, definition: { format: "", error: "neither JSON nor YAML: yaml: line 1: did not find expected ',' or ']'" } }
     pass: *shape
-    nodata: { api: { kind: rest, spec: https://example.test/openapi.json } }
+    nodata: { api: { kind: rest, definition: { openapi: 3.1.0, paths: {} } } }
   api.versioned:
     fail: { <<: *shape, definition: { format: openapi, error: "", openapi: { schemes: [bearer], error_shapes: [Error], duplicate_ids: [], operations: [{ name: GET /things, id: a, described: true, versioned: false, open: false, open_on_purpose: false, errors: [default] }] } } }
     pass: *shape

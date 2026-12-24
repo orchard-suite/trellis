@@ -97,3 +97,68 @@ func TestCollectFailsOnlyWhenNothingCouldBeRead(t *testing.T) {
 		t.Error("every read failed, so the run fails")
 	}
 }
+
+func TestCollectParsesAnInlineDefinitionWhenThereIsNoLink(t *testing.T) {
+	var served atomic.Int32
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		served.Add(1)
+		io.WriteString(w, "openapi: 3.1.0\npaths: {/v1/a: {get: {operationId: a}}, /v1/b: {get: {operationId: b}}}\n")
+	}))
+	defer web.Close()
+
+	e := estate.New(time.Now())
+	api := func(key string, fields map[string]any) {
+		_ = e.Writer("test").Subject("api", key, key).Set("api", fields)
+	}
+	api("object", map[string]any{"kind": "rest", "spec": "", "definition": map[string]any{
+		"openapi": "3.0.3",
+		"paths":   map[string]any{"/v1/a": map[string]any{"get": map[string]any{"operationId": "a"}}},
+	}})
+	api("string", map[string]any{"kind": "rest", "definition": doc})
+	api("async", map[string]any{"kind": "rest", "definition": map[string]any{"asyncapi": "2.6.0"}})
+	api("broken", map[string]any{"kind": "rest", "definition": "openapi: [3.1.0\n"})
+	api("both", map[string]any{"kind": "rest", "spec": web.URL + "/openapi.yaml", "definition": doc})
+	api("neither", map[string]any{"kind": "rest", "spec": "", "definition": nil})
+	api("blank", map[string]any{"kind": "rest", "definition": "  \n"})
+	api("empty", map[string]any{"kind": "rest", "definition": map[string]any{}})
+
+	p := New(Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := p.Collect(context.Background(), e.Writer("test")); err != nil {
+		t.Fatal(err)
+	}
+	def := func(key string) map[string]any {
+		s, _ := e.Find("api", key)
+		d, _ := s.Facts["definition"].Value.(map[string]any)
+		return d
+	}
+	ops := func(d map[string]any) int { return len(d["openapi"].(map[string]any)["operations"].([]any)) }
+	if d := def("object"); d["format"] != "openapi" || d["error"] != "" || ops(d) != 1 {
+		t.Errorf("an inline object is parsed as OpenAPI: %+v", d)
+	}
+	if d := def("string"); d["format"] != "openapi" || ops(d) != 1 {
+		t.Errorf("an inline string is parsed as OpenAPI: %+v", d)
+	}
+	if d := def("async"); d["format"] != "AsyncAPI" {
+		t.Errorf("an inline AsyncAPI object is named: %+v", d)
+	}
+	if d := def("broken"); d["error"] == "" {
+		t.Errorf("an inline definition that does not parse says so: %+v", d)
+	}
+	if d := def("both"); d["format"] != "openapi" || ops(d) != 2 || served.Load() != 1 {
+		t.Errorf("the link wins over the inline definition: %+v, served %d", d, served.Load())
+	}
+	for _, key := range []string{"neither", "blank", "empty"} {
+		if d := def(key); d != nil {
+			t.Errorf("%s names no definition, so none is written: %+v", key, d)
+		}
+	}
+}
+
+func TestCollectDoesNotFailForInlineDefinitionsThatDoNotParse(t *testing.T) {
+	e := estate.New(time.Now())
+	_ = e.Writer("test").Subject("api", "a", "a").Set("api", map[string]any{"kind": "rest", "definition": "openapi: [\n"})
+	p := New(Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := p.Collect(context.Background(), e.Writer("test")); err != nil {
+		t.Errorf("a broken inline definition is the catalog's, not a failed read: %v", err)
+	}
+}

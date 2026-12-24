@@ -1,11 +1,14 @@
 // Package definitions reads each API's definition from the link the catalog
 // holds for it: a file on GitHub, read through the API with the forge's
 // token so a private repository works, or any other URL, read as it is.
-// It adds to the APIs the inventory provider found, so it runs after it.
+// An API with no link may carry its definition inline instead, as a
+// gateway hands it over, and that is parsed the same way. It adds to the
+// APIs the inventory provider found, so it runs after it.
 package definitions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -76,15 +79,22 @@ func init() {
 func (p *Provider) Facts() []string { return []string{"definition"} }
 
 // Collect reads every linked definition once, however many APIs share it,
-// into each API's definition fact. A definition that cannot be read is
-// recorded on its APIs; the run fails only when none could be.
+// and parses every inline one, into each API's definition fact. A link
+// wins over an inline definition. A definition that cannot be read is
+// recorded on its APIs; the run fails only when no link could be read, as
+// an inline definition that does not parse is the catalog's, not a read.
 func (p *Provider) Collect(ctx context.Context, e *estate.Writer) error {
 	byLink := map[string][]*estate.Handle{}
+	inline := 0
 	for _, s := range e.Of("api") {
 		v, _ := s.Value("api")
 		api, _ := v.(map[string]any)
+		h := e.Subject(s.Kind, s.Key, s.Title)
 		if link, _ := api["spec"].(string); link != "" {
-			byLink[link] = append(byLink[link], e.Subject(s.Kind, s.Key, s.Title))
+			byLink[link] = append(byLink[link], h)
+		} else if data, ok := Inline(api["definition"]); ok {
+			inline++
+			_ = h.Set("definition", Parse("", data))
 		}
 	}
 	var (
@@ -112,7 +122,7 @@ func (p *Provider) Collect(ctx context.Context, e *estate.Writer) error {
 		}()
 	}
 	wg.Wait()
-	p.log.InfoContext(ctx, "definitions read", "definitions", len(byLink), "failed", len(failed))
+	p.log.InfoContext(ctx, "definitions read", "definitions", len(byLink), "failed", len(failed), "inline", inline)
 	if len(byLink) > 0 && len(failed) == len(byLink) {
 		return fmt.Errorf("no definition could be read; first: %s", failed[0])
 	}
@@ -136,9 +146,35 @@ func (p *Provider) read(ctx context.Context, link string) Definition {
 	return Parse(link, data)
 }
 
+// Inline gives the bytes of a definition the catalog holds inline: a
+// string of JSON or YAML as it is, or an object as JSON. Nothing, a blank
+// string, or an empty object is no definition.
+func Inline(v any) ([]byte, bool) {
+	switch d := v.(type) {
+	case string:
+		if strings.TrimSpace(d) == "" {
+			return nil, false
+		}
+		return []byte(d), true
+	case map[string]any:
+		if len(d) == 0 {
+			return nil, false
+		}
+		// Indented, so each top-level key sits on its own line, as the
+		// language sniff reads it.
+		data, err := json.MarshalIndent(d, "", " ")
+		return data, err == nil
+	}
+	return nil, false
+}
+
 // Parse reads a definition's bytes, naming its language when it is not
-// OpenAPI. The link's extension tells protobuf and GraphQL apart.
+// OpenAPI. The link's extension tells protobuf and GraphQL apart; an
+// inline definition has no link.
 func Parse(link string, data []byte) Definition {
+	if len(data) > MaxSize {
+		return Definition{Error: fmt.Sprintf("it is over %d MiB", MaxSize>>20)}
+	}
 	switch strings.ToLower(path.Ext(strings.SplitN(link, "?", 2)[0])) {
 	case ".proto":
 		return Definition{Format: "protobuf"}
