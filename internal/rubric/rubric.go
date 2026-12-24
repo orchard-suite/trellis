@@ -75,8 +75,19 @@ type Rubric struct {
 	// version; optional.
 	Document string `yaml:"document" json:"document,omitempty"`
 	// Report is a link to the report that reads the score; optional.
-	Report     string      `yaml:"report" json:"report,omitempty"`
-	Categories []*Category `yaml:"categories" json:"categories"`
+	Report string `yaml:"report" json:"report,omitempty"`
+	// Unread is how a criterion no source reads counts: counted, the
+	// default, earns nothing out of max; excluded leaves it out of both
+	// the earned and the read points, so the score is earned over read
+	// and the evidence is read over applicable (ORC-4029).
+	Unread Unread `yaml:"unread" json:"unread,omitempty"`
+	// FlagBelow is the evidence, in percent, under which a category or a
+	// part is flagged; 60 when left out.
+	FlagBelow *float64 `yaml:"flag_below" json:"flag_below,omitempty"`
+	// Provisional marks the score provisional while either of its
+	// conditions holds; optional.
+	Provisional *ProvisionalRule `yaml:"provisional" json:"provisional,omitempty"`
+	Categories  []*Category      `yaml:"categories" json:"categories"`
 	// Parts make the rubric an aggregate: it scores other rubrics' scores,
 	// each worth its weight, in place of categories of its own. A rubric
 	// names categories or parts, never both. Bind gives an aggregate its
@@ -89,6 +100,56 @@ type Rubric struct {
 	// its bytes, as an edition pins it.
 	Source string `yaml:"-" json:"source"`
 	Hash   string `yaml:"-" json:"hash"`
+}
+
+// Unread is how a rubric counts a criterion no source reads.
+type Unread string
+
+const (
+	// Counted: an unread criterion earns nothing out of max, and an
+	// empty one reads unknown. The default, as every rubric scored before
+	// ORC-4029.
+	Counted Unread = "counted"
+	// Excluded: an unread criterion is out of the earned and the read
+	// points, and one whose subject set is empty is not applicable, out
+	// of the score and the evidence alike.
+	Excluded Unread = "excluded"
+)
+
+// excludes says whether the rubric leaves unread criteria out.
+func (r *Rubric) excludes() bool { return r.Unread == Excluded }
+
+// DefaultFlagBelow is the evidence under which a category or part is
+// flagged when the rubric names none.
+const DefaultFlagBelow = 60.0
+
+// flagBelow is the evidence under which a category or part is flagged.
+func (r *Rubric) flagBelow() float64 {
+	if r.FlagBelow != nil {
+		return *r.FlagBelow
+	}
+	return DefaultFlagBelow
+}
+
+// ProvisionalRule says when a score is provisional: while its evidence is
+// under EvidenceBelow, or while When counts any subject.
+type ProvisionalRule struct {
+	EvidenceBelow *float64 `yaml:"evidence_below" json:"evidence_below,omitempty"`
+	When          *When    `yaml:"when" json:"when,omitempty"`
+}
+
+// When is a count of subjects that holds while it is above 0: a saved
+// query's number, or the subjects of a kind inside one pack's scope.
+type When struct {
+	Query    *QueryMeasure `yaml:"query" json:"query,omitempty"`
+	Subjects *WhenSubjects `yaml:"subjects" json:"subjects,omitempty"`
+}
+
+// WhenSubjects counts the subjects of one kind, inside one pack's scope
+// when In names it.
+type WhenSubjects struct {
+	Kind string     `yaml:"kind" json:"kind"`
+	In   *PackScope `yaml:"in" json:"in,omitempty"`
 }
 
 // Ref names a thing in the catalog: its kind and its key.
@@ -140,6 +201,9 @@ type Criterion struct {
 	Points  float64 `yaml:"points" json:"points"`
 	Measure Measure `yaml:"measure" json:"measure"`
 	Bands   Bands   `yaml:"bands" json:"bands"`
+	// Credit earns the points in proportion, in place of bands: none at
+	// or past Floor, all at or past Target, linear between.
+	Credit *Credit `yaml:"credit" json:"credit,omitempty"`
 	// Action is one sentence that meets the criterion.
 	Action string `yaml:"action" json:"action"`
 	Effort Effort `yaml:"effort" json:"effort"`
@@ -157,15 +221,98 @@ type Measure struct {
 	Coverage *CoverageMeasure `yaml:"coverage" json:"coverage,omitempty"`
 	Query    *QueryMeasure    `yaml:"query" json:"query,omitempty"`
 	Subjects *SubjectsMeasure `yaml:"subjects" json:"subjects,omitempty"`
+	Value    *ValueMeasure    `yaml:"value" json:"value,omitempty"`
 }
 
-// RulesMeasure is the share of a pack's subjects that pass every named
-// rule that applies to them, optionally only those inside one of the
-// pack's scopes.
+// RulesMeasure is the share of subjects that pass every named rule that
+// applies to them: of one pack's, optionally only those inside one of its
+// scopes, or, with no pack, rules of any packs, the ones sources bring
+// included, optionally only the subjects In admits. A subject no named
+// rule applies to is outside it.
 type RulesMeasure struct {
-	Pack  string   `yaml:"pack" json:"pack"`
-	Rules []string `yaml:"rules" json:"rules"`
-	Scope string   `yaml:"scope" json:"scope,omitempty"`
+	Pack  string     `yaml:"pack" json:"pack"`
+	Rules []string   `yaml:"rules" json:"rules"`
+	Scope string     `yaml:"scope" json:"scope,omitempty"`
+	In    *PackScope `yaml:"in" json:"in,omitempty"`
+	// Weight weighs each subject by one of its fields; optional.
+	Weight *Weight `yaml:"weight" json:"weight,omitempty"`
+}
+
+// ValueMeasure grades each subject of one kind on a number a source wrote
+// for it, Fact as a dotted path, between the bounds of Credit, and
+// averages the grades, weighted by Weight when it is named, in percent. A
+// subject with no number earns nothing; one In leaves out is outside it.
+type ValueMeasure struct {
+	Kind   string     `yaml:"kind" json:"kind"`
+	Fact   string     `yaml:"fact" json:"fact"`
+	In     *PackScope `yaml:"in" json:"in,omitempty"`
+	Credit Credit     `yaml:"credit" json:"credit"`
+	Weight *Weight    `yaml:"weight" json:"weight,omitempty"`
+}
+
+// Credit is a graded share between two bounds: nothing at or past Floor,
+// everything at or past Target, linear between. Floor above Target reads
+// lower as better.
+type Credit struct {
+	Floor  *float64 `yaml:"floor" json:"floor"`
+	Target *float64 `yaml:"target" json:"target"`
+}
+
+// Share is the share of the credit a value earns, from 0 to 1.
+func (c Credit) Share(v float64) float64 {
+	f, t := *c.Floor, *c.Target
+	s := (v - f) / (t - f)
+	return math.Max(0, math.Min(1, s))
+}
+
+func (c Credit) validate(bad func(string, ...any), what string) {
+	switch {
+	case c.Floor == nil || c.Target == nil:
+		bad("%s names its floor and its target", what)
+	case *c.Floor == *c.Target:
+		bad("%s's floor and target are two numbers, not one", what)
+	}
+}
+
+// Weight weighs each subject of a share by one of its fields, Field as a
+// dotted path into its facts: the weight Values gives its value, or
+// Default when it has none or one Values does not name. A subject of a
+// kind no subject carries the field on weighs 1.
+type Weight struct {
+	Field   string             `yaml:"field" json:"field"`
+	Values  map[string]float64 `yaml:"values" json:"values"`
+	Default *float64           `yaml:"default" json:"default,omitempty"`
+}
+
+// Of is the weight of a field's value, as text: Values's, or Default's,
+// or 1 when there is no default.
+func (w *Weight) Of(v string, has bool) float64 {
+	if has {
+		if n, ok := w.Values[v]; ok {
+			return n
+		}
+	}
+	if w.Default != nil {
+		return *w.Default
+	}
+	return 1
+}
+
+func (w *Weight) validate(bad func(string, ...any)) {
+	if w.Field == "" {
+		bad("a weight names the field it weighs by")
+	}
+	if len(w.Values) == 0 {
+		bad("a weight gives at least one value its weight")
+	}
+	for v, n := range w.Values {
+		if n <= 0 {
+			bad("a weight's value %s weighs above 0", v)
+		}
+	}
+	if w.Default != nil && *w.Default <= 0 {
+		bad("a weight's default weighs above 0")
+	}
 }
 
 // SubjectsMeasure is the share of the subjects of one kind, optionally
@@ -177,6 +324,8 @@ type RulesMeasure struct {
 type SubjectsMeasure struct {
 	Kind string     `yaml:"kind" json:"kind"`
 	In   *PackScope `yaml:"in" json:"in,omitempty"`
+	// Weight weighs each subject by one of its fields; optional.
+	Weight *Weight `yaml:"weight" json:"weight,omitempty"`
 }
 
 // PackScope names one scope of one pack, evaluated as the pack evaluates
@@ -282,14 +431,15 @@ func (r *Rubric) Criterion(id string) (*Criterion, bool) {
 }
 
 // Digest is a fingerprint of what the criterion asks: its points, its
-// measure, and its bands. Two versions of a rubric whose criterion of one
-// id has the same digest measure it the same way.
+// measure, and its bands or credit. Two versions of a rubric whose
+// criterion of one id has the same digest measure it the same way.
 func (c *Criterion) Digest() string {
 	b, _ := json.Marshal(struct {
 		Points  float64 `json:"points"`
 		Measure Measure `json:"measure"`
 		Bands   Bands   `json:"bands"`
-	}{c.Points, c.Measure, c.Bands})
+		Credit  *Credit `json:"credit,omitempty"`
+	}{c.Points, c.Measure, c.Bands, c.Credit})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }
@@ -352,6 +502,34 @@ func (r *Rubric) validate() error {
 	}
 	if r.Document != "" && strings.Count(r.Document, "/") != 1 {
 		bad("document is a Vantage document's address, workspace/document, not %q", r.Document)
+	}
+	switch r.Unread {
+	case "", Counted, Excluded:
+	default:
+		bad("unread is counted or excluded, not %q", r.Unread)
+	}
+	if r.FlagBelow != nil && (*r.FlagBelow < 0 || *r.FlagBelow > 100) {
+		bad("flag_below is an evidence share, from 0 to 100")
+	}
+	if p := r.Provisional; p != nil {
+		if p.EvidenceBelow == nil && p.When == nil {
+			bad("provisional names evidence_below, when, or both")
+		}
+		if p.EvidenceBelow != nil && (*p.EvidenceBelow <= 0 || *p.EvidenceBelow > 100) {
+			bad("provisional's evidence_below is an evidence share, above 0 and up to 100")
+		}
+		if w := p.When; w != nil {
+			switch {
+			case (w.Query == nil) == (w.Subjects == nil):
+				bad("provisional's when is exactly one of query or subjects")
+			case w.Query != nil && (w.Query.ID == "" || w.Query.Value == ""):
+				bad("provisional's when query names the saved query's id and its value")
+			case w.Subjects != nil && w.Subjects.Kind == "":
+				bad("provisional's when subjects names the kind it counts")
+			case w.Subjects != nil && w.Subjects.In != nil && (w.Subjects.In.Pack == "" || w.Subjects.In.Scope == ""):
+				bad("provisional's when subjects' in names a pack and one of its scopes")
+			}
+		}
 	}
 	switch {
 	case len(r.Categories) > 0 && len(r.Parts) > 0:
@@ -474,8 +652,27 @@ func (k *Criterion) validate() error {
 	n := 0
 	if m.Rules != nil {
 		n++
-		if m.Rules.Pack == "" || len(m.Rules.Rules) == 0 {
-			bad("a rules measure names its pack and at least one rule")
+		if len(m.Rules.Rules) == 0 {
+			bad("a rules measure names at least one rule")
+		}
+		if m.Rules.Pack == "" && m.Rules.Scope != "" {
+			bad("a rules measure's scope is its pack's: with no pack, name a pack's scope with in")
+		}
+		if m.Rules.Pack != "" && m.Rules.In != nil {
+			bad("a rules measure of one pack names its scope with scope, not in")
+		}
+		if in := m.Rules.In; in != nil && (in.Pack == "" || in.Scope == "") {
+			bad("a rules measure's in names a pack and one of its scopes")
+		}
+		seen := map[string]bool{}
+		for _, id := range m.Rules.Rules {
+			if seen[id] {
+				bad("a rules measure names rule %s twice", id)
+			}
+			seen[id] = true
+		}
+		if m.Rules.Weight != nil {
+			m.Rules.Weight.validate(bad)
 		}
 	}
 	if m.Tier != nil {
@@ -522,13 +719,41 @@ func (k *Criterion) validate() error {
 		if in := m.Subjects.In; in != nil && (in.Pack == "" || in.Scope == "") {
 			bad("a subjects measure's in names a pack and one of its scopes")
 		}
+		if m.Subjects.Weight != nil {
+			m.Subjects.Weight.validate(bad)
+		}
+	}
+	if m.Value != nil {
+		n++
+		if m.Value.Kind == "" || m.Value.Fact == "" {
+			bad("a value measure names the kind of subject it reads and the fact that holds its number")
+		}
+		if in := m.Value.In; in != nil && (in.Pack == "" || in.Scope == "") {
+			bad("a value measure's in names a pack and one of its scopes")
+		}
+		m.Value.Credit.validate(bad, "a value measure's credit")
+		if m.Value.Weight != nil {
+			m.Value.Weight.validate(bad)
+		}
 	}
 	if n != 1 {
-		bad("a measure is exactly one of rules, tier, coverage, query, or subjects")
+		bad("a measure is exactly one of rules, tier, coverage, query, subjects, or value")
 	}
 	b := k.Bands
+	banded := b.Met.Min != nil || b.Met.Max != nil || b.Met.Earns != 0 || b.Partial != nil
+	switch {
+	case k.Credit != nil && banded:
+		bad("a criterion earns by bands or by credit, never both")
+		return errors.Join(errs...)
+	case k.Credit != nil:
+		k.Credit.validate(bad, "the credit")
+		return errors.Join(errs...)
+	case !banded && m.Value != nil:
+		// A value measure with neither earns its average in proportion.
+		return errors.Join(errs...)
+	}
 	if b.Met.Min == nil && b.Met.Max == nil {
-		bad("the met band names min, max, or both")
+		bad("the met band names min, max, or both, or the criterion names credit")
 	}
 	if b.Met.Earns != 0 {
 		bad("the met band earns every point; earns is for partial")
@@ -559,8 +784,60 @@ func (m Measure) Pack() string {
 		return m.Tier.Pack
 	case m.Subjects != nil && m.Subjects.In != nil:
 		return m.Subjects.In.Pack
+	case m.Value != nil && m.Value.In != nil:
+		return m.Value.In.Pack
 	}
 	return ""
+}
+
+// credit is how a criterion earns in proportion: its own credit, or, for
+// a value measure with no bands, its average as it reads; nil when it
+// earns by bands.
+func (c *Criterion) credit() *Credit {
+	if c.Credit != nil {
+		return c.Credit
+	}
+	b := c.Bands
+	if c.Measure.Value != nil && b.Met.Min == nil && b.Met.Max == nil && b.Partial == nil {
+		zero, all := 0.0, 100.0
+		return &Credit{Floor: &zero, Target: &all}
+	}
+	return nil
+}
+
+// past is the way beyond a bound of credit: "below" or "above".
+func past(c Credit, target bool) string {
+	lower := *c.Floor > *c.Target
+	if lower == target {
+		return "below"
+	}
+	return "above"
+}
+
+// weightWords says how a share weighs its subjects.
+func weightWords(w *Weight) string {
+	if w == nil {
+		return ""
+	}
+	keys := make([]string, 0, len(w.Values))
+	for k := range w.Values {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if w.Values[keys[i]] != w.Values[keys[j]] {
+			return w.Values[keys[i]] > w.Values[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s %s", k, num(w.Values[k])))
+	}
+	def := "1"
+	if w.Default != nil {
+		def = num(*w.Default)
+	}
+	return fmt.Sprintf(", each subject weighed by its %s (%s, any other %s; 1 for a kind that has no %s)", w.Field, strings.Join(parts, ", "), def, w.Field)
 }
 
 // Shares says whether the measure is a share, in percent.
@@ -578,11 +855,19 @@ func (m Measure) Unit() string {
 func (m Measure) Words() string {
 	switch {
 	case m.Rules != nil:
-		s := fmt.Sprintf("The share of the %s pack's subjects that pass %s", m.Rules.Pack, strings.Join(m.Rules.Rules, ", "))
+		var s string
+		if m.Rules.Pack != "" {
+			s = fmt.Sprintf("The share of the %s pack's subjects that pass %s", m.Rules.Pack, strings.Join(m.Rules.Rules, ", "))
+		} else {
+			s = fmt.Sprintf("The share of the subjects any of %s judges that pass every one of them that judges them, a rule with no data not a pass", strings.Join(m.Rules.Rules, ", "))
+		}
 		if m.Rules.Scope != "" {
 			s += fmt.Sprintf(", among those in its %s scope", m.Rules.Scope)
 		}
-		return s + "."
+		if in := m.Rules.In; in != nil {
+			s += fmt.Sprintf(", among those in the %s pack's %s scope", in.Pack, in.Scope)
+		}
+		return s + weightWords(m.Rules.Weight) + "."
 	case m.Tier != nil:
 		return fmt.Sprintf("The share of the %s pack's subjects at its %s tier or above.", m.Tier.Pack, m.Tier.AtLeast)
 	case m.Coverage != nil:
@@ -607,7 +892,13 @@ func (m Measure) Words() string {
 		if in := m.Subjects.In; in != nil {
 			s += fmt.Sprintf(" in the %s pack's %s scope", in.Pack, in.Scope)
 		}
-		return s + " that pass every counted rule of every pack that applies to them, the packs sources bring included; a rule with no data is not a pass."
+		return s + " that pass every counted rule of every pack that applies to them, the packs sources bring included; a rule with no data is not a pass" + weightWords(m.Subjects.Weight) + "."
+	case m.Value != nil:
+		s := fmt.Sprintf("The average grade of the %s subjects", m.Value.Kind)
+		if in := m.Value.In; in != nil {
+			s += fmt.Sprintf(" in the %s pack's %s scope", in.Pack, in.Scope)
+		}
+		return s + fmt.Sprintf(" on their %s: each earns all of its grade at %s or %s, none at %s or %s, in proportion between, and none with no number", m.Value.Fact, num(*m.Value.Credit.Target), past(m.Value.Credit, true), num(*m.Value.Credit.Floor), past(m.Value.Credit, false)) + weightWords(m.Value.Weight) + "."
 	case m.Query != nil:
 		if m.Query.Value == Count {
 			return fmt.Sprintf("How many rows the catalog's saved query %s matches.", m.Query.ID)

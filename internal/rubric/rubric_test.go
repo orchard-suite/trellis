@@ -186,8 +186,8 @@ func TestParseRefusesWhatDoesNotAddUp(t *testing.T) {
 	cases := map[string]struct{ from, to, want string }{
 		"weights":        {"weight: 60", "weight: 50", "the categories weigh 90 and max is 100"},
 		"points":         {"points: 30\n        measure: { rules", "points: 25\n        measure: { rules", "criteria's points add up to 55"},
-		"two measures":   {"measure: { tier: { pack: build, at_least: conformant } }", "measure: { tier: { pack: build, at_least: conformant }, coverage: { lines: baseline } }", "exactly one of rules, tier, coverage, query, or subjects"},
-		"no measure":     {"measure: { tier: { pack: build, at_least: conformant } }", "measure: {}", "exactly one of rules, tier, coverage, query, or subjects"},
+		"two measures":   {"measure: { tier: { pack: build, at_least: conformant } }", "measure: { tier: { pack: build, at_least: conformant }, coverage: { lines: baseline } }", "exactly one of rules, tier, coverage, query, subjects, or value"},
+		"no measure":     {"measure: { tier: { pack: build, at_least: conformant } }", "measure: {}", "exactly one of rules, tier, coverage, query, subjects, or value"},
 		"effort":         {"effort: M", "effort: XL", "effort"},
 		"earns":          {"earns: 0.5", "earns: 1.5", "earns"},
 		"met band":       {"met: { max: 0 }", "met: {}", "met band"},
@@ -234,12 +234,12 @@ func TestBandsEarnPoints(t *testing.T) {
 		state State
 		share float64
 	}{{100, Met, 1}, {95, Met, 1}, {94.99, Partial, 0.5}, {50, Partial, 0.5}, {49, Missing, 0}} {
-		state, share := earns(c, Reading{Known: true, Value: tc.value})
+		state, share := earns(c, Reading{Known: true, Value: tc.value}, false)
 		if state != tc.state || share != tc.share {
 			t.Errorf("%v%%: got %s earning %v, want %s earning %v", tc.value, state, share, tc.state, tc.share)
 		}
 	}
-	if state, share := earns(c, Reading{}); state != Unknown || share != 0 {
+	if state, share := earns(c, Reading{}, false); state != Unknown || share != 0 {
 		t.Errorf("an unread measure: got %s earning %v", state, share)
 	}
 }

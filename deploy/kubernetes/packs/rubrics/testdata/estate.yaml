@@ -14,3 +14,8 @@ cases:
     parts: { platform: 80, security-posture: 20 }
     total: 40
     evidence: 80
+  - name: api design half read
+    parts: { platform: 100, security-posture: 0, api-design: 10 }
+    read: { api-design: 50 }          # the part's evidence, in percent
+    total: 100
+    evidence: 90                      # 50 + 30 + 20 x 50%

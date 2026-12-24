@@ -436,7 +436,8 @@ button.strip-item:hover { background: var(--hover); }
 /* Scores */
 .score-panel > .panel-body { display: flex; flex-direction: column; gap: 16px; }
 .score-panel .panel-head .link { margin-left: auto; font-size: 12.5px; }
-.score-cats li { grid-template-columns: minmax(0, 160px) 1fr 96px; cursor: default; }
+.score-cats li { grid-template-columns: minmax(0, 220px) 1fr 96px 64px; cursor: default; }
+.score-cats .k { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .score-moves li { padding: 8px 0; border-top: 1px solid var(--line); }
 .score-moves li:first-child { border-top: 0; }
 .sm-head { display: flex; align-items: center; gap: 8px; }

@@ -123,17 +123,42 @@ func readParts(r *Rubric, idx *index) []Reading {
 	return out
 }
 
+// partSum is a part's points as an excluding aggregate weighs them, in
+// the part's own points and read the better way: what it earned, the
+// points read, and the points that apply.
+type partSum struct{ earned, read, applicable float64 }
+
+// shares are the part's earned and read shares of what applies, and
+// whether anything applies.
+func (ps partSum) shares() (earned, read float64, applies bool) {
+	if ps.applicable <= 0 {
+		return 0, 0, false
+	}
+	return ps.earned / ps.applicable, ps.read / ps.applicable, true
+}
+
+// sumOf is a part's settled score as its sum.
+func sumOf(s Score) partSum { return partSum{s.Earned, s.Read, s.Applicable} }
+
 // settleParts scores an aggregate: each part settled as its own rubric
 // from its readings, with the criteria named in met forwarded to it, and
 // weighed into its category; the part's criteria come along, their points
 // scaled into the aggregate, each rounded to a hundredth.
+//
+// An aggregate that excludes what is unread scores the sum of each part's
+// weight times its earned share over the sum of its weight times its read
+// share, and weighs the evidence the same way: a part nothing applies to
+// is out of both.
 func settleParts(r *Rubric, readings []Reading, at time.Time, met []string) Score {
 	s := header(r, at)
+	ex := r.excludes()
 	i := 0
 	known := 0.0
+	var earnedAll, readAll, applicable float64
 	for _, p := range r.Parts {
 		if p.of == nil {
-			s.Categories = append(s.Categories, CategoryScore{ID: p.Rubric, Title: p.Rubric, Max: p.Weight, Points: p.points(r.Better, 0)})
+			s.Categories = append(s.Categories, CategoryScore{ID: p.Rubric, Title: p.Rubric, Max: p.Weight, Points: p.points(r.Better, 0), Applicable: p.Weight})
+			applicable += p.Weight
 			continue
 		}
 		n := len(p.of.Criteria())
@@ -146,9 +171,30 @@ func settleParts(r *Rubric, readings []Reading, at time.Time, met []string) Scor
 		ps := Settle(p.of, readings[i:i+n], at, fwd...)
 		i += n
 		scale := p.Weight / p.of.Max
-		earned := p.earned(ps.Total)
-		cs := CategoryScore{ID: p.Rubric, Title: p.of.Title, Max: p.Weight, Points: p.points(r.Better, earned), Evidence: ps.Evidence,
+		cs := CategoryScore{ID: p.Rubric, Title: p.of.Title, Max: p.Weight, Evidence: ps.Evidence,
 			Part: &PartScore{Rubric: p.of.ID, Version: p.of.Version, Hash: p.of.Hash, Better: p.of.Better, Max: p.of.Max, Subject: p.of.Subject, Total: ps.Total, Scored: p.off == ""}}
+		var catEarned, catRead, catApp float64
+		if ex {
+			es, rs, applies := sumOf(ps).shares()
+			catEarned, catRead = p.Weight*es, p.Weight*rs
+			if applies {
+				catApp = p.Weight
+				scale = p.Weight / ps.Applicable
+			}
+			cs.Points = round(catEarned)
+			if r.Better == Lower {
+				cs.Points = round(catRead - catEarned)
+			}
+		} else {
+			earned := p.earned(ps.Total)
+			cs.Points = p.points(r.Better, earned)
+			catEarned, catRead, catApp = earned, p.Weight*ps.Evidence/100, p.Weight
+		}
+		cs.Earned, cs.Read, cs.Applicable = round(catEarned), round(catRead), round(catApp)
+		cs.Flagged = catApp > 0 && cs.Evidence < s.FlagBelow
+		earnedAll += catEarned
+		readAll += catRead
+		applicable += catApp
 		worst, worstLost := "", -1.0
 		ref := p.of.Ref()
 		for _, pc := range ps.Criteria {
@@ -164,8 +210,12 @@ func settleParts(r *Rubric, readings []Reading, at time.Time, met []string) Scor
 			if r.Better == Lower {
 				cr.Points = cr.Lost
 			}
-			cr.Digest = scaled(pc.Digest, scale)
-			if cr.Lost > worstLost {
+			out := pc.State == NotApplicable || (ex && pc.State == Unknown)
+			if pc.State == NotApplicable || (ex && pc.State == Unknown && r.Better == Lower) {
+				cr.Points = 0
+			}
+			cr.Digest = scaled(pc.Digest, p.Weight/p.of.Max)
+			if !out && cr.Lost > worstLost {
 				worst, worstLost = cr.ID, cr.Lost
 			}
 			s.Criteria = append(s.Criteria, cr)
@@ -175,8 +225,14 @@ func settleParts(r *Rubric, readings []Reading, at time.Time, met []string) Scor
 		s.Total = round(s.Total + cs.Points)
 		s.Categories = append(s.Categories, cs)
 	}
-	s.Evidence = round(known * 100 / r.Max)
-	s.Weakest = weakest(s.Categories, r.Better)
+	s.Earned, s.Read, s.Applicable = round(earnedAll), round(readAll), round(applicable)
+	if ex {
+		s.Total = over(r.Better, earnedAll, readAll, r.Max)
+		s.Evidence = share100(readAll, applicable)
+	} else {
+		s.Evidence = round(known * 100 / r.Max)
+	}
+	s.Weakest = weakest(s.Categories, r.Better, ex)
 	return s
 }
 
@@ -189,18 +245,60 @@ func scaled(digest string, scale float64) string {
 }
 
 // Weigh is an aggregate's total and evidence from its parts' totals, as
-// its cases give them: a part named is scored with full evidence, and one
-// left out is not scored and earns nothing. It weighs by the function the
-// score does.
-func Weigh(r *Rubric, totals map[string]float64) (total, evidence float64) {
+// its cases give them, with each part's read share, its evidence in
+// percent, from read: a part named is scored, with the evidence read
+// gives it or all of it, and one left out is not scored and earns
+// nothing. It weighs by the functions the score does.
+func Weigh(r *Rubric, totals, read map[string]float64) (total, evidence float64) {
+	if r.excludes() {
+		var earned, readAll, applicable float64
+		for _, p := range r.Parts {
+			if p.of == nil {
+				continue
+			}
+			applicable += p.Weight
+			t, ok := totals[p.Rubric]
+			if !ok {
+				continue
+			}
+			ps := p.sum(t, readShare(read, p.Rubric))
+			es, rs, _ := ps.shares()
+			earned += p.Weight * es
+			readAll += p.Weight * rs
+		}
+		return over(r.Better, earned, readAll, r.Max), share100(readAll, applicable)
+	}
 	known := 0.0
 	for _, p := range r.Parts {
 		earned := 0.0
 		if t, ok := totals[p.Rubric]; ok && p.of != nil {
 			earned = p.earned(t)
-			known += p.Weight
+			known += p.Weight * readShare(read, p.Rubric) / 100
 		}
 		total = round(total + p.points(r.Better, earned))
 	}
 	return total, round(known * 100 / r.Max)
+}
+
+func readShare(read map[string]float64, id string) float64 {
+	if v, ok := read[id]; ok {
+		return v
+	}
+	return 100
+}
+
+// sum is a part's sum from its total and its evidence, as a case gives
+// them: all of its points apply, its evidence's share of them was read,
+// and what it earned is its total read the better way, of all its points
+// or, when the part excludes what is unread, of the points read.
+func (p *Part) sum(total, evidence float64) partSum {
+	good := total
+	if p.of.Better == Lower {
+		good = p.of.Max - total
+	}
+	read := p.of.Max * evidence / 100
+	if p.of.excludes() {
+		good = good * read / p.of.Max
+	}
+	return partSum{earned: good, read: read, applicable: p.of.Max}
 }

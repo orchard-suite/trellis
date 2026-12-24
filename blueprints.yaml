@@ -212,7 +212,8 @@ blueprints:
       rubric_hash: { type: string, title: Rubric hash, description: The hash of the rubric file the score was made by., overridable: false }
       last_scored: { type: datetime, title: Last scored, overridable: false }
       change_1d: { type: number, title: 1-day change, description: "The score's move since the day before, the better way: above 0 is better.", overridable: false }
-      checks: { type: object, title: Checks, description: "Every criterion by id: pass (met), fail (partial or missing), or unknown (no source could read it). The rubric's scorecard judges each from here.", overridable: false }
+      checks: { type: object, title: Checks, description: "Every criterion by id: pass (met, or nothing in its scope), fail (partial or missing), or unknown (no source could read it). The rubric's scorecard judges each from here.", overridable: false }
+      provisional: { type: boolean, title: Provisional, description: "Whether a condition of the rubric's provisional holds: its evidence is under its floor, or its condition counts subjects.", overridable: false }
       owner: { type: string, chip: true, description: The team that answers for the subject's score., overridable: false }
       history: { type: number, title: Score kept, calculation: score, history: { keep: 730d }, description: The score's past, kept two years., overridable: false }
       trend: { type: trend, title: Score trend, history: { of: history, every: 1w, last: 104w }, description: The score each week over two years., overridable: false }
@@ -241,6 +242,7 @@ blueprints:
       max: { type: number, description: Its weight in the rubric., overridable: false }
       evidence: { type: number, title: Evidence %, overridable: false }
       worst: { type: string, title: Worst criterion, description: The criterion that lost the most points., overridable: false }
+      flagged: { type: boolean, title: Low evidence, description: "Whether its evidence is under the rubric's flag_below, 60% unless it names another.", overridable: false }
       part: { type: string, chip: true, description: "On an aggregate's category: the part rubric it scores.", overridable: false }
       part_version: { type: number, title: Part version, description: The part rubric's version in force., overridable: false }
       part_score: { type: number, title: Part score, description: "The part's own score, in its own points and way.", overridable: false }
@@ -258,7 +260,7 @@ blueprints:
     group: Operations
     icon: checklist
     description: >
-      One criterion of an assessment: met, partial, missing, or unknown, the points it lost, the
+      One criterion of an assessment: met, partial, missing, unknown, or not applicable, the points it lost, the
       one action that meets it and its effort, the rules it reads, and their open findings.
       Keyed by the category's key and the criterion's id.
     canvas: { default: hidden }
@@ -267,7 +269,7 @@ blueprints:
       rubric: { type: string, chip: true, overridable: false }
       category: { type: string, chip: true, overridable: false }
       criterion: { type: string, description: The criterion's id in the rubric., overridable: false }
-      state: { type: enum, values: [met, partial, missing, unknown], chip: true, colors: { met: green, partial: yellow, missing: red, unknown: grey }, overridable: false }
+      state: { type: enum, values: [met, partial, missing, unknown, not_applicable], chip: true, colors: { met: green, partial: yellow, missing: red, unknown: grey, not_applicable: grey }, overridable: false }
       measure: { type: number, description: "What it measured: a share in percent, or a query's number. Empty when unknown.", overridable: false }
       unit: { type: string, overridable: false }
       points: { type: number, overridable: false }
@@ -278,6 +280,7 @@ blueprints:
       action: { type: string, description: The one action that meets it., overridable: false }
       effort: { type: enum, values: [S, M, L], chip: true, overridable: false }
       gain: { type: number, description: The points meeting it wins back, scored again with it met., overridable: false }
+      action_kind: { type: enum, values: [fix, measure], chip: true, title: Action kind, description: "fix: make failing subjects pass; measure: start reading a criterion nothing reads.", overridable: false }
       refs: { type: array, description: "Where the criterion comes from: lines, records, or documents.", overridable: false }
       rule: { type: string, description: The rules it reads., overridable: false }
       findings: { type: number, title: Open findings, description: Open findings of the rules it reads., overridable: false }

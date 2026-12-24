@@ -107,7 +107,7 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 				"rubric": sc.Rubric, "kind": sc.Subject.Kind, "subject": sc.Subject.Key,
 				"score": sc.Total, "max": sc.Max, "better": string(sc.Better), "weakest": sc.Weakest, "evidence": sc.Evidence,
 				"rubric_version": sc.Version, "rubric_hash": sc.Hash, "last_scored": scored, "change_1d": d.Diff.Change,
-				"checks": checks, "board": link,
+				"checks": checks, "board": link, "provisional": sc.Provisional,
 			}
 			if d.Document != "" {
 				fields["document"] = d.Document
@@ -136,7 +136,7 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 				rels := map[string]any{}
 				fields := map[string]any{
 					"rubric": sc.Rubric, "category": c.ID, "points": c.Points, "max": c.Max, "evidence": c.Evidence, "worst": c.Worst,
-					"board": link + "&category=" + url.QueryEscape(c.ID),
+					"flagged": c.Flagged, "board": link + "&category=" + url.QueryEscape(c.ID),
 				}
 				if a := s.names[roleAssessment]; a != "" {
 					rels["assessment"] = a + ":" + key
@@ -154,8 +154,9 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 		}
 		if bp := s.names[roleCriterion]; bp != "" {
 			gains := map[string]float64{}
-			for _, a := range d.Actions.Actions {
-				gains[a.Criterion] = a.Gain
+			kinds := map[string]rubric.ActionKind{}
+			for _, a := range append(append([]rubric.Action{}, d.Actions.Actions...), d.Actions.Measure...) {
+				gains[a.Criterion], kinds[a.Criterion] = a.Gain, a.Kind
 			}
 			for _, c := range sc.Criteria {
 				fields := map[string]any{
@@ -166,6 +167,9 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 				}
 				if c.Measure != nil {
 					fields["measure"] = *c.Measure
+				}
+				if k := kinds[c.ID]; k != "" {
+					fields["action_kind"] = string(k)
 				}
 				if c.Unit != "" {
 					fields["unit"] = c.Unit
@@ -239,7 +243,7 @@ func BuildRubricCards(c *RubricCards, assessment string, snap *board.Snapshot) m
 		}
 		out[c.idOf(r.ID)] = Scorecard{
 			Title:       r.Title,
-			Description: fmt.Sprintf("Each criterion of rubric %s v%d, scored by trellis: met passes, partial and missing fail, and a measure no source could read is unknown.", r.ID, r.Version),
+			Description: fmt.Sprintf("Each criterion of rubric %s v%d, scored by trellis: met passes, partial and missing fail, a measure no source could read is unknown, and one with nothing in its scope passes, as nothing fails it.", r.ID, r.Version),
 			Levels:      []ScorecardLevel{{Name: "Met"}},
 			Blueprints:  map[string]ScorecardPart{assessment: {Where: ScorecardFilter{Field: "rubric", Op: "eq", Value: r.ID}, Rules: map[string][]ScorecardRule{"Met": rules}}},
 		}

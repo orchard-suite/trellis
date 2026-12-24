@@ -3,6 +3,7 @@ package rubric
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,8 +75,18 @@ func Render(r *Rubric, file string, lines map[string][]pack.StandardLine) []Page
 	b.WriteString("- **Met**: its measure is in the met band. It earns every point.\n")
 	b.WriteString("- **Partial**: its measure is in the partial band. It earns the share of its points the band names.\n")
 	b.WriteString("- **Missing**: its measure is in neither band. It earns none.\n")
-	b.WriteString("- **Unknown**: no source could read its measure. It earns no points, and it is never counted as zero. The score says how complete its evidence was: the share of the points whose measure was read.\n\n")
+	if slices.ContainsFunc(r.Criteria(), func(c *Criterion) bool { return c.credit() != nil }) {
+		b.WriteString("- **Graded**: a criterion with credit earns in proportion: nothing at or past its floor, every point at or past its target, linear between.\n")
+	}
+	if r.excludes() {
+		b.WriteString("- **Not read**: nothing reads its measure yet. It is out of both the points earned and the points read, so it neither raises nor lowers the score.\n")
+		b.WriteString("- **Not applicable**: nothing is in its scope. It is out of the score and out of the evidence.\n\n")
+		b.WriteString("The score is the points earned over the points read, scaled to the rubric's max. Its evidence is the points read over the points that apply.\n\n")
+	} else {
+		b.WriteString("- **Unknown**: no source could read its measure. It earns no points, and it is never counted as zero. The score says how complete its evidence was: the share of the points whose measure was read.\n\n")
+	}
 	b.WriteString("A share counts every subject its rules apply to. A subject a rule had no data on is not a pass.\n\n")
+	provisionalWords(&b, r)
 	b.WriteString("## Categories\n\n| Category | Points | Criteria |\n|---|---:|---:|\n")
 	for _, c := range r.Categories {
 		fmt.Fprintf(&b, "| [%s](%s.md) | %s | %d |\n", c.Title, c.ID, num(c.Weight), len(c.Criteria))
@@ -96,11 +107,16 @@ func Render(r *Rubric, file string, lines map[string][]pack.StandardLine) []Page
 			fmt.Fprintf(&b, "`%s` · %s points · effort %s\n\n", k.ID, num(k.Points), k.Effort)
 			fmt.Fprintf(&b, "**Why.** %s\n\n", strings.TrimSpace(k.Why))
 			fmt.Fprintf(&b, "**Measure.** %s\n\n", k.Measure.Words())
-			fmt.Fprintf(&b, "**Bands.** Met: %s, %s points.", band(k.Bands.Met, k.Measure.Unit()), num(k.Points))
-			if p := k.Bands.Partial; p != nil {
-				fmt.Fprintf(&b, " Partial: %s, %s points.", band(*p, k.Measure.Unit()), num(round(k.Points*p.Earns)))
+			if cr := k.credit(); cr != nil {
+				unit := k.Measure.Unit()
+				fmt.Fprintf(&b, "**Credit.** All %s points at %s%s or %s, none at %s%s or %s, in proportion between. %s\n\n", num(k.Points), num(*cr.Target), unit, past(*cr, true), num(*cr.Floor), unit, past(*cr, false), unreadWords(r))
+			} else {
+				fmt.Fprintf(&b, "**Bands.** Met: %s, %s points.", band(k.Bands.Met, k.Measure.Unit()), num(k.Points))
+				if p := k.Bands.Partial; p != nil {
+					fmt.Fprintf(&b, " Partial: %s, %s points.", band(*p, k.Measure.Unit()), num(round(k.Points*p.Earns)))
+				}
+				b.WriteString(" Otherwise missing, 0 points. " + unreadWords(r) + "\n\n")
 			}
-			b.WriteString(" Otherwise missing, 0 points. Unknown when no source could read it.\n\n")
 			fmt.Fprintf(&b, "**Action.** %s\n\n", strings.TrimSpace(k.Action))
 			if m := k.Measure.Coverage; m != nil {
 				coverageLines(&b, m, lines)
@@ -144,9 +160,15 @@ func renderParts(r *Rubric, head func(string) string) Page {
 	b.WriteString("## How a part earns its weight\n\n")
 	b.WriteString("- A part earns its weight times its score over its max, in proportion, never banded: a part at 63 of 100 worth 40 points earns 25.2.\n")
 	b.WriteString("- A part whose lower is better earns its weight times the share of its max it did not lose, so every part reads the same way here.\n")
-	b.WriteString("- A part that is not scored, or whose criteria no source could read, earns nothing for what is unknown, and it is never counted as zero. The score's evidence is the parts' evidence, weighed by their weights.\n")
+	if r.excludes() {
+		b.WriteString("- What a part did not read is out of the score: the score is each part's weight times its earned share over each part's weight times its read share, scaled to the max, and the evidence is weighed the same way. A part nothing applies to is out of both.\n")
+	} else {
+		b.WriteString("- A part that is not scored, or whose criteria no source could read, earns nothing for what is unknown, and it is never counted as zero. The score's evidence is the parts' evidence, weighed by their weights.\n")
+	}
+	fmt.Fprintf(&b, "- A part whose evidence is under %s%% is flagged.\n", num(r.flagBelow()))
 	b.WriteString("- What moved each day is what moved in the parts, with their points scaled into this rubric. A new version of a part, or a new weight here, is a move of the rubric.\n")
 	b.WriteString("- The actions are the parts' actions, their gains scaled into this rubric and ranked across every part.\n\n")
+	provisionalWords(&b, r)
 	b.WriteString("## Parts\n\n| Part | Weight | Its max | Better | Document |\n|---|---:|---:|---|---|\n")
 	for _, p := range r.Parts {
 		title, max, better, doc := p.Rubric, "", "", "none"
@@ -222,6 +244,37 @@ func coverageLines(b *strings.Builder, m *CoverageMeasure, lines map[string][]pa
 		fmt.Fprintf(b, "- %s\n", ref)
 	}
 	b.WriteString("\n")
+}
+
+// unreadWords says how a criterion nothing reads counts.
+func unreadWords(r *Rubric) string {
+	if r.excludes() {
+		return "Not read, and out of the score, when nothing reads it; not applicable when nothing is in its scope."
+	}
+	return "Unknown when no source could read it."
+}
+
+// provisionalWords says when the score is provisional, if ever.
+func provisionalWords(b *strings.Builder, r *Rubric) {
+	p := r.Provisional
+	if p == nil {
+		return
+	}
+	var when []string
+	if p.EvidenceBelow != nil {
+		when = append(when, fmt.Sprintf("its evidence is under %s%%", num(*p.EvidenceBelow)))
+	}
+	if w := p.When; w != nil {
+		switch {
+		case w.Query != nil:
+			when = append(when, fmt.Sprintf("the catalog's saved query %s counts anything", w.Query.ID))
+		case w.Subjects.In != nil:
+			when = append(when, fmt.Sprintf("any %s subject is in the %s pack's %s scope", w.Subjects.Kind, w.Subjects.In.Pack, w.Subjects.In.Scope))
+		default:
+			when = append(when, fmt.Sprintf("there is any %s subject", w.Subjects.Kind))
+		}
+	}
+	fmt.Fprintf(b, "The score is provisional while %s.\n\n", strings.Join(when, ", or while "))
 }
 
 func upper(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

@@ -1,0 +1,83 @@
+# An outcome rubric: it grades what the estate delivers, weighs each
+# subject by how much it matters, and leaves what nothing reads yet out of
+# the score, so a measurement not yet in place never reads as a broken
+# platform. trellis test -packs-dir packs holds it to
+# testdata/reliability.yaml.
+rubric: reliability
+title: Reliability outcomes
+about: >
+  How reliably Acme's platform serves the people who use it, graded on
+  outcomes: the apps that matter most are owned, repositories are built
+  right across every pack, services keep their error rates low, and a
+  change reaches production quickly.
+version: 1
+better: higher
+max: 100
+subject: { kind: organization, key: acme }
+owner: { kind: team, key: platform }
+document: acme/reliability-rubric
+unread: excluded                 # a criterion nothing reads yet is out of the score
+flag_below: 60                   # a category whose evidence is under 60% is flagged
+provisional:                     # the score says provisional while either holds
+  evidence_below: 80
+  when: { query: { id: untiered-apps, value: count } }
+categories:
+  - id: ownership
+    title: Ownership
+    weight: 30
+    criteria:
+      - id: apps-owned
+        title: The apps that matter most are owned and have a runbook
+        why: A critical app nobody answers for, or with no runbook, is the outage nobody can fix.
+        points: 30
+        measure:
+          rules:
+            pack: catalog
+            rules: [app.no-owner, app.no-runbook]
+            scope: live_app
+            weight: { field: app.tier, values: { Critical: 4, High: 3, Standard: 2, Low: 1 }, default: 3 }
+        credit: { floor: 50, target: 95 }
+        action: Give every live app an owner and a runbook, the critical ones first.
+        effort: M
+  - id: build
+    title: Built right
+    weight: 30
+    criteria:
+      - id: repos-built-right
+        title: Repositories pass every pack that judges them
+        why: A repository counts once, and only when the build, delivery, and security rules that judge it all pass.
+        points: 30
+        measure:
+          rules:
+            rules: [build.agents-md, delivery.makefile, repo.branch-protection]
+            in: { pack: build, scope: built_repo }
+        bands:
+          met: { min: 90 }
+          partial: { min: 70, earns: 0.5 }
+        action: Fix what fails on each repository someone builds from.
+        effort: M
+  - id: delivery
+    title: Delivery
+    weight: 40
+    criteria:
+      - id: error-rate
+        title: Services keep their error rates low
+        why: People feel an error rate; each service earns all of its grade at 1% or under and none at 10% or over.
+        points: 20
+        measure:
+          value:
+            kind: service
+            fact: slo.error_rate
+            credit: { floor: 10, target: 1 }
+        action: Bring each service's error rate to 1% or under.
+        effort: L
+      - id: lead-time
+        title: A change reaches production quickly
+        why: A long lead time is risk held back; all points at a day or less, none at two weeks or more.
+        points: 20
+        measure: { query: { id: lead-time, value: days } }
+        credit: { floor: 14, target: 1 }
+        action: Cut the steps between a merge and production.
+        effort: M
+changes:
+  - { version: 1, date: 2026-12-24, what: The first version. }

@@ -1464,8 +1464,11 @@ routes each event to whoever answers for it.
 A rubric is one weighted score of the estate against its own written
 standard. It reads the verdicts the judge already gave and judges
 nothing again: categories of criteria, each worth points, each with one
-measure, bands that make the measure met, partial, or missing, the one
-action that meets it, and that action's effort. trellis scores every
+measure, bands that make the measure met, partial, or missing, or credit
+that grades it in proportion, the one action that meets it, and that
+action's effort. A rubric may weigh each subject by how much it matters,
+and may leave what nothing reads yet out of its score
+([graded, weighted, and read](#graded-weighted-and-read)). trellis scores every
 rubric the board holds on every pass, keeps one score a day, says what
 moved since the day before and why, and ranks what to do next. An
 [aggregate](#aggregates) scores the whole platform from other rubrics'
@@ -1563,15 +1566,20 @@ changes:                         # newest first; one entry for every version up 
   - { version: 1, date: 2026-11-01, what: The first version., record: PLAT-0001 }
 ```
 
-A measure is exactly one of five:
+A measure is exactly one of six:
 
 | Measure | Reads | Value |
 |---|---|---|
 | `rules: { pack, rules, scope }` | Every subject the named rules of one pack apply to, inside the pack's `scope` when named | The share that passes them all, in percent |
+| `rules: { rules, in: { pack, scope } }` | With no `pack`: every subject any named rule applies to, of any pack, the packs sources bring included, inside one pack's scope when `in` names it | The share that passes every named rule that judges it, in percent |
 | `tier: { pack, at_least }` | Every subject of a tiered pack | The share at that tier or above |
 | `coverage: { lines, area }` or `coverage: { lines, refs }` | The lines of a built-in set (`baseline`) or of the edition in force (`edition`): in one `area` when named, or exactly the lines `refs` names, in its order | The share that at least one counted rule checks |
 | `query: { id, value }` | A saved query of the catalog, read by the `orrery` source's `queries` | Its row count (`count`), or a column of its first row |
 | `subjects: { kind, in: { pack, scope } }` | Every subject of one kind, inside one pack's `scope` when `in` names it, against every counted rule of every pack that judges the kind | The share that passes them all, in percent |
+| `value: { kind, fact, in, credit: { floor, target } }` | Every subject of one kind, inside one pack's scope when `in` names it, graded on the number a source wrote at `fact` | The average grade, in percent |
+
+`rules`, `subjects`, and `value` take `weight` to weigh each subject by
+one of its fields ([below](#graded-weighted-and-read)).
 
 A rubric whose categories are not the standard's areas, such as one per
 document of the standard, names each criterion's lines with `refs`:
@@ -1614,23 +1622,165 @@ measure: { subjects: { kind: azure_resource, in: { pack: azure, scope: productio
 A share counts the subjects no source could judge as not passing, since
 no data is never a pass. A measure nothing could read is `unknown`: it
 earns no points, it is never zero, and it lowers the score's `evidence`,
-the share of the rubric's points whose measure was read. A band names
+the share of the rubric's points whose measure was read. A rubric with
+`unread: excluded` leaves it out of the score instead
+([below](#graded-weighted-and-read)). A band names
 `min`, `max`, or both, inclusive. `met` earns every point; `partial`
 earns the share `earns` gives, above 0 and below 1; anything else is
 `missing`. With `better: lower` the total counts the points lost instead.
 
 A rubric is refused, whole, when it breaks a rule of the format: a weight
 its criteria do not add up to, weights that miss `max`, a measure that is
-not exactly one of the five, a band with no bound, an id used twice, or a
-version the change log lacks. It is refused too when it names what the
-board does not judge: a pack, a rule, a scope, a tier, a set of lines, or
-a kind of subject no pack judges.
+not exactly one of the six, a band with no bound, bands beside credit, an
+id used twice, or a version the change log lacks. It is refused too when
+it names what the board does not judge: a pack, a rule, a scope, a tier,
+a set of lines, or a kind of subject no pack judges. A rubric with
+`unread: excluded` may name a pack, or a rule of no pack, that the board
+does not run yet: it reads not read until a pack brings it, and a rule or
+scope written wrong in a pack the board runs is still refused.
+
+### Graded, weighted, and read
+
+Every field here is optional, and a rubric that names none scores exactly
+as before. This one is
+[`deploy/kubernetes/packs/rubrics/reliability.yaml`](deploy/kubernetes/packs/rubrics/reliability.yaml),
+cut short:
+
+```yaml
+rubric: reliability
+title: Reliability outcomes
+version: 1
+better: higher
+max: 100
+subject: { kind: organization, key: acme }
+unread: excluded                 # counted (the default) or excluded
+flag_below: 60                   # optional: flag a category or part under this evidence; 60 when left out
+provisional:                     # optional: the score is provisional while either holds
+  evidence_below: 80             # its evidence is under 80%
+  when: { query: { id: untiered-apps, value: count } }   # or { subjects: { kind, in: { pack, scope } } }
+categories:
+  - id: ownership
+    title: Ownership
+    weight: 30
+    criteria:
+      - id: apps-owned
+        title: The apps that matter most are owned and have a runbook
+        why: A critical app nobody answers for is the outage nobody can fix.
+        points: 30
+        measure:
+          rules:
+            pack: catalog
+            rules: [app.no-owner, app.no-runbook]
+            scope: live_app
+            weight: { field: app.tier, values: { Critical: 4, High: 3, Standard: 2, Low: 1 }, default: 3 }
+        credit: { floor: 50, target: 95 }     # in place of bands
+        action: Give every live app an owner and a runbook, the critical ones first.
+        effort: M
+  - id: build
+    title: Built right
+    weight: 30
+    criteria:
+      - id: repos-built-right
+        title: Repositories pass every pack that judges them
+        why: A repository counts once, across every pack.
+        points: 30
+        measure:
+          rules:
+            rules: [build.agents-md, delivery.makefile, repo.branch-protection]
+            in: { pack: build, scope: built_repo }
+        bands:
+          met: { min: 90 }
+          partial: { min: 70, earns: 0.5 }
+        action: Fix what fails on each repository someone builds from.
+        effort: M
+  - id: delivery
+    title: Delivery
+    weight: 40
+    criteria:
+      - id: error-rate
+        title: Services keep their error rates low
+        why: People feel an error rate.
+        points: 20
+        measure:
+          value:
+            kind: service
+            fact: slo.error_rate               # a dotted path into a fact a source writes
+            credit: { floor: 10, target: 1 }   # each service: all at 1 or under, none at 10 or over
+        action: Bring each service's error rate to 1% or under.
+        effort: L
+      - id: lead-time
+        title: A change reaches production quickly
+        why: A long lead time is risk held back.
+        points: 20
+        measure: { query: { id: lead-time, value: days } }
+        credit: { floor: 14, target: 1 }       # lower is better: floor above target
+        action: Cut the steps between a merge and production.
+        effort: M
+```
+
+**Graded credit.** `credit: { floor, target }` takes the place of
+`bands`: a measure at or past `floor` earns nothing, one at or past
+`target` earns every point, and one between earns in proportion. A
+`floor` above its `target` reads lower as better, as for minutes or days.
+At every point the state is met, at none missing, and between partial.
+A criterion names bands or credit, never both.
+
+**Weighted subjects.** `weight: { field, values, default }` on a `rules`,
+`subjects`, or `value` measure weighs each subject by one of its fields,
+`field` a dotted path into its facts. A subject weighs what `values` gives
+its field's value, or `default` (1 when left out) when it has no value or
+one `values` does not name. A subject of a kind none of whose subjects
+carries the field, nor missed it, weighs 1. The share is the weight of the
+subjects that pass over the weight of all of them, those with no data
+included. The reading carries `weights` (`pass`, `fail`, `unknown`) and
+`weighed`, each subject with its weight, so a weight that moves is told
+from the estate.
+
+**One count across packs.** A `rules` measure with no `pack` names rules
+of any packs, the ones sources bring included, and `in` names one pack's
+scope in place of `scope`. A subject passes only when it passes every
+named rule that judges it; one a named rule judges with no data does not
+pass; and one no named rule applies to is outside the count.
+
+**A subject graded on its own value.** A `value` measure reads a number
+per subject from `fact`, grades each subject between its `credit`'s
+bounds, and averages the grades, by `weight` when it is named. A subject
+with no number earns nothing and lowers the evidence; one whose grade is
+below full is failing, so the diff names it. A value measure with
+neither bands nor credit earns its average in proportion; it may name
+either, over the average in percent.
+
+**Read, not read, not applicable.** With `unread: excluded`:
+
+- A criterion nothing reads (its pack, rule, saved query, or fact not in
+  place yet, or no subject of it judged) is **not read**: out of both the
+  points earned and the points read. Its state is `unknown`.
+- A criterion whose subject set is empty, such as one scoped to subjects
+  a record names when none do, is **not applicable**: out of the score
+  and out of the evidence. Its state is `not_applicable`.
+- The score is the points earned over the points read, scaled to `max`,
+  and its evidence is the points read over the points that apply. With
+  nothing read it earns nothing.
+
+Every score carries `earned`, `read`, and `applicable`, in points, and
+so does each category; with `unread: counted` every point applies and
+the total is the points earned, as before. A category or a part whose
+evidence is under `flag_below` is `flagged`, in either way.
+
+**Provisional.** `provisional` marks the score `provisional`, with
+`provisional_why`, while its evidence is under `evidence_below` or while
+`when` counts any subject: a saved query's number above 0, or any subject
+of `kind` inside the named pack scope (a scope such as
+`untiered: '!has(app.tier)'`). A `when` that cannot be read holds, since
+the score cannot be called settled. An aggregate's part carries its own
+flag, as `part.provisional`.
 
 ### Its cases
 
 Each criterion has a failing, a passing, and a no-data reading, as each
 rule has its fixtures. A share's reading is its counts, a query's is
-`value`, and an empty one is no data:
+`value`, and an empty one covers nothing, which reads unknown in a rubric
+that counts what is unread:
 
 ```yaml
 # rubrics/testdata/platform.yaml
@@ -1643,6 +1793,49 @@ criteria:
     fail: { value: 2 }
     pass: { value: 0 }
     nodata: {}
+```
+
+A rubric with `unread: excluded` gives each criterion five cases: `fail`
+(missing or partial), `pass` (met), `nodata` (subjects in scope that no
+source judged: unknown), `na` (an empty set: not applicable), and
+`unread` (nothing reads it: unknown). A query, or a coverage of named
+lines, always covers something, so it has no `na`. `subjects` gives
+subjects one by one, for a weighted share or a value measure: each with
+its `state` (`pass`, `fail`, `unknown`) in a share or its `value` in a
+value measure (none for no data), and its weight as `weight`, or as the
+value of the weight's `field` (`""` for none), or, with neither, as a
+subject of a kind without the field. `scores` are cases of the whole
+rubric: the case each criterion reads (its `pass` case when left out),
+what `when` counts, and the `total`, `evidence`, `provisional`, `fix`,
+and `measure` lists it must give:
+
+```yaml
+# rubrics/testdata/reliability.yaml
+criteria:
+  apps-owned:
+    fail:                                # 4 of 8 by weight: nothing
+      subjects:
+        - { state: pass, field: Critical }
+        - { state: fail, field: High }
+        - { state: fail }                # a kind without the field weighs 1
+    pass: { subjects: [{ state: pass, field: Critical }, { state: pass, field: Low }] }
+    nodata: { unknown: 3 }
+    na: {}
+    unread: {}
+  error-rate:
+    fail: { subjects: [{ value: 0.5 }, { value: 5.5 }, {}] }   # 1 + 0.5 + 0 of 3
+    pass: { subjects: [{ value: 0.2 }, { value: 1 }] }
+    nodata: { subjects: [{}, {}] }
+    na: {}
+    unread: {}
+scores:
+  - name: error rates not read yet, and an app has no tier
+    criteria: { error-rate: unread }
+    when: 1
+    total: 100                           # earned over read: 80 of 80
+    evidence: 80
+    provisional: true
+    measure: [error-rate]
 ```
 
 `trellis test -packs-dir <dir>` runs them beside the packs' fixtures, and
@@ -1700,15 +1893,27 @@ Each move in the diff names its cause:
   `better`.
 - `evidence`: only what could be read changed. A source went unknown or
   came back, or subjects could not be judged (`unread`) or could again
-  (`read`).
+  (`read`). A criterion read where it was not the day before, the first
+  reading included, is always `evidence`, never `estate`.
+- `record`: only the weights of its subjects moved, because the field a
+  share weighs by, such as a subject's tier, was recorded or changed. The
+  move lists them as `reweighed`. A move where subjects also now fail or
+  no longer do is `estate`, and still lists them. A criterion whose
+  scope came to hold subjects, or came to hold none, moved because of the
+  estate.
 - `rubric`: the new version adds, drops, or measures the criterion
   another way, by the fingerprint of its points, measure, and bands.
 
-The actions are every criterion not met, the largest gain first, then the
-smallest effort, then the id. Each carries its what-if, the total with
-that criterion met, scored by the same code from the same readings, and
-the rules and open findings behind it. `top` is the first five together:
-their criteria, their gain, and the total with all five met.
+The actions are two lists, ranked apart, each action marked with its
+`kind`. `actions` are the fixes: every criterion read and not met, the
+largest gain first, then the smallest effort, then the id. `measure` are
+the criteria nothing reads, the most evidence first (`evidence_gain`, how
+far reading and meeting it raises the evidence), then the smallest
+effort, then the id. Each carries its what-if, the total with that
+criterion met, scored by the same code from the same readings, and the
+rules and open findings behind it. A criterion that does not apply is in
+neither. `top` is the first five fixes together: their criteria, their
+gain, and the total with all five met.
 
 ### The document-sync rule
 
@@ -1764,7 +1969,7 @@ assessment that leaves leaves the hub. The blueprints are in
 [`blueprints.yaml`](blueprints.yaml); other tools may write the same four.
 
 - **assessment**, keyed `<rubric>/<kind>/<key>`: `score`, `max`,
-  `better`, `weakest`, `evidence`, `rubric_version`, `rubric_hash`,
+  `better`, `weakest`, `evidence`, `provisional`, `rubric_version`, `rubric_hash`,
   `last_scored`, `change_1d`, `checks` (each criterion's `pass`, `fail`,
   or `unknown`, which the scorecard reads), `owner`, and links to the
   `board`, the `document`, the `scorecard`, and the `report`. Its
@@ -1773,13 +1978,15 @@ assessment that leaves leaves the hub. The blueprints are in
   on the same time line. It links to its subject, its owner, and its
   rubric version.
 - **assessment_category**, keyed `<assessment>/<category>`: `points`,
-  `max`, `evidence`, `worst`, and its own history and trend. An
+  `max`, `evidence`, `flagged`, `worst`, and its own history and trend. An
   aggregate's category is a part: it adds `part`, `part_version`,
   `part_score`, `part_max`, and `part_scored`, and links to the part's own
   assessment through `part` when the pass scored the part on its own.
 - **assessment_criterion**, keyed `<assessment>/<category>/<criterion>`
   (`<assessment>/<part>/<criterion>` for an aggregate's):
-  `state`, `points`, `max`, `lost`, `gain`, `evidence`, `measure` and
+  `state` (`not_applicable` beside the four), `points`, `max`, `lost`,
+  `gain`, `action_kind` (`fix` or `measure`, when it is not met),
+  `evidence`, `measure` and
   `unit` (none when unknown, with `reason`), `action`, `effort`, `refs`,
   `rule`, `findings`, and, for an aggregate's, `part`.
 - **rubric**, keyed `<rubric>@v<version>`: one per entry of the change log,
@@ -1814,7 +2021,9 @@ A rubric the board does not score is `404`; a history it cannot read is
     "better": "higher", "max": 100, "subject": { "kind": "organization", "key": "acme" },
     "day": "2026-12-02", "at": "2026-12-02T09:00:00Z",
     "total": 65, "evidence": 100, "weakest": "enforcement",
-    "categories": [{ "id": "delivery", "title": "Delivery", "max": 40, "points": 30, "evidence": 100, "worst": "self-describing" }],
+    "earned": 65, "read": 100, "applicable": 100, "flag_below": 60,
+    "categories": [{ "id": "delivery", "title": "Delivery", "max": 40, "points": 30, "evidence": 100,
+                     "earned": 30, "read": 40, "applicable": 40, "worst": "self-describing" }],
     "criteria": [{
       "id": "agents-md", "category": "delivery", "title": "Repositories carry their instructions",
       "state": "met", "measure": 96, "unit": "%", "max": 20, "points": 20, "lost": 0, "evidence": 100,
@@ -1837,20 +2046,29 @@ A rubric the board does not score is `404`; a history it cannot read is
   "actions": {
     "rubric": "platform", "version": 2, "total": 65,
     "actions": [{
-      "criterion": "lines-checked", "category": "enforcement", "title": "The standard is checked, not only written",
+      "criterion": "lines-checked", "category": "enforcement", "kind": "fix", "title": "The standard is checked, not only written",
       "state": "partial", "action": "Turn on a pack for every line of the standard that no running rule checks.",
       "effort": "L", "refs": ["baseline"], "findings": 0, "gain": 15, "what_if": 80
     }],
+    "measure": [],
     "top": { "criteria": ["lines-checked", "apps-owned", "self-describing"], "gain": 35, "what_if": 100 }
   },
   "document": "https://vantage.example.org/w/acme/platform-rubric"
 }
 ```
 
-The board's Scores view shows each rubric: its score, evidence, weakest
-category, and actions to do; each category; what moved since the day
-before; the ranked actions with their what-ifs; and the top five. `trellis
-once` prints each rubric's total, each criterion, and each action.
+A score of a rubric with `unread: excluded` adds `"unread": "excluded"`;
+a provisional one adds `"provisional": true` and `provisional_why`, and a
+category under `flag_below` adds `"flagged": true`.
+
+The board's Scores view shows each rubric: its score, marked when it is
+provisional, its evidence beside it, its weakest category, and how many
+fixes and measures are left; each category with its evidence, flagged
+when low; what moved since the day before; and the two lists, what to fix
+and what to measure, each ranked apart with its what-ifs, and the top
+five fixes. `trellis once` prints each rubric's total, whether it is
+provisional, each flagged category, each criterion, each fix, and each
+measure.
 
 ### Aggregates
 
@@ -1899,6 +2117,17 @@ weights. A part that is not scored (pinned `on: false`, or not in
 `packs.rubrics`) is unknown: its criteria read unknown, it earns nothing,
 and its evidence is 0. A part whose criteria no source could read earns
 nothing for them, as in any rubric.
+
+**An aggregate that excludes what is unread.** With `unread: excluded`
+an aggregate scores the sum of each part's weight times its earned share
+over the sum of each part's weight times its read share, scaled to `max`,
+where a part's earned and read shares are its `earned` and `read` over
+its `applicable` points; its evidence is the sum of weight times read
+share over the weights of the parts that apply. A part not read at all is
+out of the score, and a part nothing applies to is out of both. Its parts
+may count or exclude what is unread, each scored its own way. Its cases
+may give a part's evidence as `read`, in percent (all of it when left
+out), and `when` and `provisional` as a rubric's score cases do.
 
 **What it gives.** The aggregate is scored from the same pass by the same
 code: each part is settled as its own rubric from its readings and weighed

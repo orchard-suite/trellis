@@ -12,8 +12,10 @@ category, an evidence share (how much of it could be read), the day's
 diff with the cause of each move, and the ranked actions with what-ifs.
 
 trellis's `README.md` is the reference: its section Rubrics holds the
-format with a full example, the five measures, the cases, the pin, the
-diff's causes, the sink's four roles, the API, and aggregates. Read the part you need
+format with a full example, the six measures, graded credit, weighted
+subjects, what is read and what applies, provisional scores, the cases,
+the pin, the diff's causes, the sink's four roles, the API, and
+aggregates. Read the part you need
 there; this skill is how to work with one.
 
 ## Before you write one
@@ -37,8 +39,12 @@ there; this skill is how to work with one.
   up to its weight. A criterion's id is its name across versions: keep it
   when it is measured another way, so the diff can say the rubric moved it.
 - Each criterion has exactly one measure (`rules`, `tier`, `coverage`,
-  `query`, or `subjects`), a `met` band and, when partial credit makes
-  sense, a `partial` band that `earns` a share below 1.
+  `query`, `subjects`, or `value`), and either a `met` band and, when
+  partial credit makes sense, a `partial` band that `earns` a share below
+  1, or `credit: { floor, target }`, which grades it in proportion:
+  nothing at or past `floor`, every point at or past `target`. A `floor`
+  above its `target` reads lower as better (minutes, days). Prefer credit
+  for a measure people want to see move a little at a time.
 - A `coverage` measure reads the lines of `edition` or a built-in set:
   all of them, those of one `area`, or exactly the lines `refs` names
   (`coverage: { lines: edition, refs: [PLAT-2005, PLAT-2048] }`). Use
@@ -56,12 +62,60 @@ there; this skill is how to work with one.
   `rules` measure that would have to list every rule, and in place of a
   saved query that sums verdicts in the catalog. Its `rules` in a reading
   are the rules holding a covered subject back.
+- To count one subject across several packs, name the rules with no
+  `pack`: `rules: { rules: [build.agents-md, repo.branch-protection],
+  in: { pack: build, scope: built_repo } }`. A subject passes only when
+  every named rule that judges it passes; no data is not a pass.
+- To weigh subjects by how much they matter, add `weight` to a `rules`,
+  `subjects`, or `value` measure: `weight: { field: app.tier, values:
+  { Critical: 4, High: 3, Standard: 2, Low: 1 }, default: 3 }`. `field`
+  is a dotted path into the subject's facts; `default` (1 when left out)
+  is for a subject with no value or one `values` does not name; a kind
+  that never carries the field weighs 1.
+- To grade each subject on a number of its own (an error rate, a lead
+  time), use `value: { kind, fact, in, credit: { floor, target }, weight }`.
+  Each subject earns its grade between the bounds; the measure is the
+  average grade in percent, and the criterion earns it in proportion
+  unless it names bands or credit of its own.
 - `action` is one sentence a person can do that meets it. `effort` is S,
   M, or L. These rank the actions, so write them as you would a ticket.
 - Every version has a change-log entry: its day, what moved, and the
   record that decided it.
 - Write a failing, a passing, and a no-data case for every criterion. A
-  failing case must not meet the bands; a no-data case is `{}`.
+  failing case must not meet the bands; a no-data case is `{}`, or, in a
+  rubric with `unread: excluded`, subjects no source judged
+  (`{ unknown: 3 }`). A weighted share or a value measure gives its
+  subjects one by one: `subjects: [{ state: pass, field: Critical },
+  { value: 5.5 }]`.
+
+## Scoring on outcomes
+
+When a score should not punish what is not measured yet, set
+`unread: excluded` at the top of the rubric:
+
+- A criterion nothing reads yet (its pack, rule, query, or fact not in
+  place) is not read: out of the earned and the read points. It shows as
+  a `measure` action. Such a rubric may name a pack the board does not
+  run yet; an install takes it, and it reads not read until it runs.
+- A criterion whose subject set is empty is not applicable: out of the
+  score and the evidence.
+- The score is earned over read points, scaled to `max`; the evidence is
+  read over applicable points. `flag_below` (60 by default) flags a
+  category or part whose evidence is lower.
+- Each criterion needs five cases: `fail`, `pass`, `nodata`, `na`
+  (`{}`), and `unread` (`{}`). A query or a coverage of named lines has
+  no `na`.
+- Add `scores` cases for the whole rubric: which case each criterion
+  reads, `when`, and the `total`, `evidence`, `provisional`, `fix`, and
+  `measure` it must give.
+- `provisional: { evidence_below: 80, when: { query: { id, value } } }`
+  (or `when: { subjects: { kind, in: { pack, scope } } }`) labels the
+  score provisional while its evidence is low or while the condition
+  counts any subject, such as apps whose tier is not recorded.
+
+An aggregate with `unread: excluded` weighs each part's earned and read
+shares by its weight, so a part that reads little counts for little
+until it reads more. Its cases may give a part's evidence as `read`.
 
 Then run, from the repository that holds the packs folder:
 
@@ -191,9 +245,14 @@ own score from its category's `part`.
 
 When you say what moved, give each move's cause: `estate` (subjects now
 fail or no longer do; name them), `evidence` (only what could be read
-changed; say which source), or `rubric` (the new version measures it
-another way). A score whose evidence is low says so before its total.
+changed, or a criterion was read for the first time; say which source),
+`record` (a subject's weight moved because its tier or other weighed
+field was recorded or changed; name them from `reweighed`), or `rubric`
+(the new version measures it another way). A score whose evidence is low
+says so before its total, and a provisional score says so and why
+(`provisional_why`).
 
-When you say what to do next, give the ranked actions as the API ranks
-them, each with its gain and what-if, and the top five's together. Never
-rank them yourself.
+When you say what to do next, give the two lists as the API ranks them:
+the fixes (`actions`), each with its gain and what-if, and the top five's
+together; then what to measure (`measure`), each with its evidence gain.
+Never rank them yourself.

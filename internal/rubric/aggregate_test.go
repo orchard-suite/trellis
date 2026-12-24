@@ -201,7 +201,7 @@ func TestAggregateWeighsPartsInProportion(t *testing.T) {
 		t.Fatalf("evidence %v, %d criteria", s.Evidence, len(s.Criteria))
 	}
 	// One part at 63 of 100 worth 40 earns 25.2, never a band.
-	if total, _ := Weigh(&Rubric{Better: Higher, Max: 40, Parts: []*Part{{Rubric: "p", Weight: 40, of: &Rubric{Better: Higher, Max: 100}}}}, map[string]float64{"p": 63}); total != 25.2 {
+	if total, _ := Weigh(&Rubric{Better: Higher, Max: 40, Parts: []*Part{{Rubric: "p", Weight: 40, of: &Rubric{Better: Higher, Max: 100}}}}, map[string]float64{"p": 63}, nil); total != 25.2 {
 		t.Fatalf("63 of 100 at 40 weighs %v", total)
 	}
 }

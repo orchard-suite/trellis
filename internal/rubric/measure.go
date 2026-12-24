@@ -3,6 +3,7 @@ package rubric
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,30 @@ type Reading struct {
 	// Unheld counts the lines a coverage measure names that the set does
 	// not hold: each fails, as a line no rule checks.
 	Unheld int `json:"unheld,omitempty"`
+	// Empty says the measure covers nothing: no subject or line is in it.
+	// A rubric that excludes what is unread reads it as not applicable.
+	Empty bool `json:"empty,omitempty"`
+	// Weights are the weights behind a weighted share, or a value
+	// measure's grades: what passed, what did not, and what had no data.
+	Weights *Weights `json:"weights,omitempty"`
+	// Weighed is each subject's weight in a weighted share, so a weight
+	// that moved is told from the estate.
+	Weighed []Weighed `json:"weighed,omitempty"`
+}
+
+// Weights are a share's weights. In a value measure, Pass is the weight
+// of the grades earned and Fail of the grades not earned.
+type Weights struct {
+	Pass    float64 `json:"pass"`
+	Fail    float64 `json:"fail"`
+	Unknown float64 `json:"unknown"`
+}
+
+// Weighed is one subject's weight in a weighted share.
+type Weighed struct {
+	Kind   string  `json:"kind"`
+	Key    string  `json:"key"`
+	Weight float64 `json:"weight"`
 }
 
 // Evidence is the share of what the measure covers that was judged, in
@@ -61,6 +86,9 @@ type Reading struct {
 func (r Reading) Evidence() float64 {
 	if !r.Known {
 		return 0
+	}
+	if w := r.Weights; w != nil && w.Pass+w.Fail+w.Unknown > 0 {
+		return round((w.Pass + w.Fail) * 100 / (w.Pass + w.Fail + w.Unknown))
 	}
 	all := r.Pass + r.Fail + r.Unknown
 	if all == 0 {
@@ -120,6 +148,8 @@ func (idx *index) read(m Measure) Reading {
 		return idx.query(m.Query)
 	case m.Subjects != nil:
 		return idx.kind(m.Subjects)
+	case m.Value != nil:
+		return idx.value(m.Value)
 	}
 	return unknown("the measure names nothing to read")
 }
@@ -136,17 +166,151 @@ func share(r Reading, nothing string) Reading {
 // measure named them in.
 func settle(r Reading, nothing string) Reading {
 	sort.Slice(r.Unread, func(i, j int) bool { return less(r.Unread[i], r.Unread[j]) })
+	sort.Slice(r.Weighed, func(i, j int) bool {
+		return less(Thing{r.Weighed[i].Kind, r.Weighed[i].Key}, Thing{r.Weighed[j].Kind, r.Weighed[j].Key})
+	})
 	all := r.Pass + r.Fail + r.Unknown
 	switch {
 	case all == 0:
 		r.Reason = nothing
+		r.Empty = true
+		r.Weights, r.Weighed = nil, nil
 	case r.Pass+r.Fail == 0:
 		r.Reason = fmt.Sprintf("no source could judge any of the %d it covers", all)
+	case r.Weights != nil:
+		r.Known = true
+		w := r.Weights
+		w.Pass, w.Fail, w.Unknown = round(w.Pass), round(w.Fail), round(w.Unknown)
+		r.Value = round(w.Pass * 100 / (w.Pass + w.Fail + w.Unknown))
 	default:
 		r.Known = true
 		r.Value = round(float64(r.Pass) * 100 / float64(all))
 	}
 	return r
+}
+
+// weigher weighs subjects by a weight's field, or every subject 1 when
+// there is no weight. A kind none of whose subjects carries the field, or
+// missed it, weighs 1.
+type weigher struct {
+	w     *Weight
+	e     *estate.Estate
+	kinds map[string]bool
+}
+
+func (idx *index) weigher(w *Weight) *weigher {
+	return &weigher{w: w, e: idx.in.Estate, kinds: map[string]bool{}}
+}
+
+// of is the subject's weight, and whether the share is weighted at all.
+func (g *weigher) of(kind, key string) (float64, bool) {
+	if g.w == nil {
+		return 1, false
+	}
+	if g.e == nil {
+		return 1, true
+	}
+	has, seen := g.kinds[kind]
+	if !seen {
+		for _, s := range g.e.Of(kind) {
+			if _, ok := field(s, g.w.Field); ok || missed(s, g.w.Field) {
+				has = true
+				break
+			}
+		}
+		g.kinds[kind] = has
+	}
+	if !has {
+		return 1, true
+	}
+	s, ok := g.e.Find(kind, key)
+	if !ok {
+		return g.w.Of("", false), true
+	}
+	v, ok := field(s, g.w.Field)
+	if !ok {
+		return g.w.Of("", false), true
+	}
+	return g.w.Of(text(v), true), true
+}
+
+// count adds one subject to a reading, as pass, fail, or unread, with its
+// weight when the share is weighted.
+func (g *weigher) count(out *Reading, t Thing, st judge.CheckState) {
+	w, weighted := g.of(t.Kind, t.Key)
+	if weighted {
+		if out.Weights == nil {
+			out.Weights = &Weights{}
+		}
+		out.Weighed = append(out.Weighed, Weighed{Kind: t.Kind, Key: t.Key, Weight: w})
+	}
+	switch st {
+	case judge.CheckFail:
+		out.Fail++
+		out.Failing = append(out.Failing, t)
+		if weighted {
+			out.Weights.Fail += w
+		}
+	case judge.CheckUnknown:
+		out.Unknown++
+		out.Unread = append(out.Unread, t)
+		if weighted {
+			out.Weights.Unknown += w
+		}
+	default:
+		out.Pass++
+		if weighted {
+			out.Weights.Pass += w
+		}
+	}
+}
+
+// field is the value at a dotted path into a subject's facts: the fact,
+// then the keys inside it.
+func field(s *estate.Subject, path string) (any, bool) {
+	parts := strings.Split(path, ".")
+	v, ok := s.Value(parts[0])
+	if !ok {
+		return nil, false
+	}
+	for _, p := range parts[1:] {
+		m, isMap := v.(map[string]any)
+		if !isMap {
+			return nil, false
+		}
+		if v, ok = m[p]; !ok {
+			return nil, false
+		}
+	}
+	return v, v != nil
+}
+
+// missed says whether a source failed to read the path, or the fact it
+// sits in, this pass.
+func missed(s *estate.Subject, path string) bool {
+	if _, ok := s.Missed[path]; ok {
+		return true
+	}
+	fact, _, _ := strings.Cut(path, ".")
+	_, ok := s.Missed[fact]
+	return ok
+}
+
+// text is a field's value as the weight's values name it.
+func text(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	}
+	if n, ok := number(v); ok {
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	}
+	return fmt.Sprint(v)
 }
 
 func less(a, b Thing) bool {
@@ -161,32 +325,49 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 	if set == nil {
 		return unknown("the pass judged with no packs")
 	}
-	p, ok := set.Pack(m.Pack)
-	if !ok {
-		return unknown("the board does not judge with the %s pack", m.Pack)
+	var p *pack.Pack
+	if m.Pack != "" {
+		var ok bool
+		if p, ok = set.Pack(m.Pack); !ok {
+			return unknown("the board does not judge with the %s pack", m.Pack)
+		}
 	}
 	kinds := map[string]bool{}
 	for _, id := range m.Rules {
 		r, ok := set.Rule(id)
-		if !ok || r.Pack != m.Pack {
+		switch {
+		case p != nil && (!ok || r.Pack != m.Pack):
 			return unknown("the %s pack the board judges with has no rule %s", m.Pack, id)
+		case !ok:
+			return unknown("no pack the board judges with has rule %s", id)
 		}
 		if r.PhaseAt(idx.in.At) != pack.Counted || !r.RunsIn(pack.Board) {
 			return unknown("rule %s does not count on the board yet", id)
 		}
 		kinds[r.Kind] = true
 	}
-	if m.Scope != "" && !p.HasScope(m.Scope) {
-		return unknown("the %s pack has no scope %s", m.Pack, m.Scope)
+	var inScope func(kind, key string) (bool, error)
+	switch {
+	case m.Scope != "":
+		if !p.HasScope(m.Scope) {
+			return unknown("the %s pack has no scope %s", m.Pack, m.Scope)
+		}
+		inScope = idx.scope(p, m.Scope)
+	case m.In != nil:
+		sp, ok := set.Pack(m.In.Pack)
+		if !ok {
+			return unknown("the board does not judge with the %s pack", m.In.Pack)
+		}
+		if !sp.HasScope(m.In.Scope) {
+			return unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+		}
+		inScope = idx.scope(sp, m.In.Scope)
 	}
 	out := Reading{Rules: append([]string{}, m.Rules...)}
 	for _, id := range m.Rules {
 		out.Findings += idx.open[id]
 	}
-	var inScope func(kind, key string) (bool, error)
-	if m.Scope != "" {
-		inScope = idx.scope(p, m.Scope)
-	}
+	g := idx.weigher(m.Weight)
 	for _, sv := range idx.subjects {
 		if !kinds[sv.Kind] || sv.Answers == nil {
 			continue
@@ -212,8 +393,7 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 		if inScope != nil {
 			in, err := inScope(sv.Kind, sv.Key)
 			if err != nil {
-				out.Unknown++
-				out.Unread = append(out.Unread, thing)
+				g.count(&out, thing, judge.CheckUnknown)
 				continue
 			}
 			if !in {
@@ -222,16 +402,18 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 		}
 		switch {
 		case failed:
-			out.Fail++
-			out.Failing = append(out.Failing, thing)
+			g.count(&out, thing, judge.CheckFail)
 		case unread:
-			out.Unknown++
-			out.Unread = append(out.Unread, thing)
+			g.count(&out, thing, judge.CheckUnknown)
 		default:
-			out.Pass++
+			g.count(&out, thing, judge.CheckPass)
 		}
 	}
-	return share(out, fmt.Sprintf("none of the %s pack's subjects is one %s applies to", m.Pack, strings.Join(m.Rules, ", ")))
+	whose := "the subjects"
+	if m.Pack != "" {
+		whose = "the " + m.Pack + " pack's subjects"
+	}
+	return share(out, fmt.Sprintf("none of %s is one %s applies to", whose, strings.Join(m.Rules, ", ")))
 }
 
 // kind reads every subject of one kind, inside the named pack scope when
@@ -267,6 +449,7 @@ func (idx *index) kind(m *SubjectsMeasure) Reading {
 		where = fmt.Sprintf(" in the %s pack's %s scope", m.In.Pack, m.In.Scope)
 	}
 	out := Reading{}
+	g := idx.weigher(m.Weight)
 	holding := map[string]bool{}
 	for _, sv := range idx.subjects {
 		if sv.Kind != m.Kind {
@@ -293,8 +476,7 @@ func (idx *index) kind(m *SubjectsMeasure) Reading {
 		if inScope != nil {
 			in, err := inScope(sv.Kind, sv.Key)
 			if err != nil {
-				out.Unknown++
-				out.Unread = append(out.Unread, thing)
+				g.count(&out, thing, judge.CheckUnknown)
 				continue
 			}
 			if !in {
@@ -308,13 +490,11 @@ func (idx *index) kind(m *SubjectsMeasure) Reading {
 		}
 		switch {
 		case len(failing) > 0:
-			out.Fail++
-			out.Failing = append(out.Failing, thing)
+			g.count(&out, thing, judge.CheckFail)
 		case len(unread) > 0:
-			out.Unknown++
-			out.Unread = append(out.Unread, thing)
+			g.count(&out, thing, judge.CheckUnknown)
 		default:
-			out.Pass++
+			g.count(&out, thing, judge.CheckPass)
 		}
 		for _, id := range append(failing, unread...) {
 			holding[id] = true
@@ -343,6 +523,137 @@ func (idx *index) scope(p *pack.Pack, name string) func(kind, key string) (bool,
 		}
 		return p.InScope(name, pack.Prepare(s, idx.in.At, e.Linked(s, back)), params)
 	}
+}
+
+// value grades every subject of one kind, inside the named pack scope
+// when there is one, on the number its fact holds, between the credit's
+// bounds, and averages the grades by weight. A subject with no number
+// earns nothing and lowers the evidence; a subject whose grade is below
+// full is failing.
+func (idx *index) value(m *ValueMeasure) Reading {
+	e := idx.in.Estate
+	if e == nil {
+		return unknown("the pass kept no estate")
+	}
+	subjects := e.Of(m.Kind)
+	var inScope func(kind, key string) (bool, error)
+	where := ""
+	if m.In != nil {
+		if idx.in.Set == nil {
+			return unknown("the pass judged with no packs")
+		}
+		p, ok := idx.in.Set.Pack(m.In.Pack)
+		if !ok {
+			return unknown("the board does not judge with the %s pack", m.In.Pack)
+		}
+		if !p.HasScope(m.In.Scope) {
+			return unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+		}
+		inScope = idx.scope(p, m.In.Scope)
+		where = fmt.Sprintf(" in the %s pack's %s scope", m.In.Pack, m.In.Scope)
+	}
+	read := false
+	for _, s := range subjects {
+		if _, ok := field(s, m.Fact); ok || missed(s, m.Fact) {
+			read = true
+			break
+		}
+	}
+	if len(subjects) > 0 && !read {
+		return unknown("no source writes %s on %s subjects", m.Fact, m.Kind)
+	}
+	out := Reading{Weights: &Weights{}}
+	g := idx.weigher(m.Weight)
+	for _, s := range subjects {
+		thing := Thing{Kind: s.Kind, Key: s.Key}
+		w, weighted := g.of(s.Kind, s.Key)
+		if weighted {
+			out.Weighed = append(out.Weighed, Weighed{Kind: s.Kind, Key: s.Key, Weight: w})
+		}
+		if inScope != nil {
+			in, err := inScope(s.Kind, s.Key)
+			if err != nil {
+				out.Unknown++
+				out.Unread = append(out.Unread, thing)
+				out.Weights.Unknown += w
+				continue
+			}
+			if !in {
+				if weighted {
+					out.Weighed = out.Weighed[:len(out.Weighed)-1]
+				}
+				continue
+			}
+		}
+		v, ok := field(s, m.Fact)
+		n, isNum := number(v)
+		if !ok || !isNum {
+			out.Unknown++
+			out.Unread = append(out.Unread, thing)
+			out.Weights.Unknown += w
+			continue
+		}
+		grade := m.Credit.Share(n)
+		out.Weights.Pass += w * grade
+		out.Weights.Fail += w * (1 - grade)
+		if grade >= 1 {
+			out.Pass++
+		} else {
+			out.Fail++
+			out.Failing = append(out.Failing, thing)
+		}
+	}
+	return share(out, fmt.Sprintf("no %s subject%s is there to grade", m.Kind, where))
+}
+
+// when reads a rubric's provisional condition: how many subjects it
+// counts. It is nil for a rubric with none.
+func (idx *index) when(r *Rubric) *Reading {
+	if r.Provisional == nil || r.Provisional.When == nil {
+		return nil
+	}
+	w := r.Provisional.When
+	if w.Query != nil {
+		rd := idx.query(w.Query)
+		return &rd
+	}
+	m := w.Subjects
+	var inScope func(kind, key string) (bool, error)
+	if m.In != nil {
+		if idx.in.Set == nil {
+			rd := unknown("the pass judged with no packs")
+			return &rd
+		}
+		p, ok := idx.in.Set.Pack(m.In.Pack)
+		if !ok {
+			rd := unknown("the board does not judge with the %s pack", m.In.Pack)
+			return &rd
+		}
+		if !p.HasScope(m.In.Scope) {
+			rd := unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+			return &rd
+		}
+		inScope = idx.scope(p, m.In.Scope)
+	}
+	if idx.in.Estate == nil {
+		rd := unknown("the pass kept no estate")
+		return &rd
+	}
+	n := 0
+	for _, s := range idx.in.Estate.Of(m.Kind) {
+		if inScope != nil {
+			in, err := inScope(s.Kind, s.Key)
+			if err != nil {
+				rd := unknown("%s %s could not be held to the scope: %v", s.Kind, s.Key, err)
+				return &rd
+			}
+			if !in {
+				continue
+			}
+		}
+		n++
+	}
+	return &Reading{Known: true, Value: float64(n)}
 }
 
 func (idx *index) tier(m *TierMeasure) Reading {

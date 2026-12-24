@@ -407,7 +407,16 @@ func printOnce(w io.Writer, snap *board.Snapshot) {
 	}
 	for _, d := range snap.Scores {
 		s := d.Score
-		fmt.Fprintf(w, "rubric %s v%d %s/%s (better %s) evidence=%s%% weakest=%s\n", s.Rubric, s.Version, num(s.Total), num(s.Max), s.Better, num(s.Evidence), s.Weakest)
+		fmt.Fprintf(w, "rubric %s v%d %s/%s (better %s) evidence=%s%% weakest=%s", s.Rubric, s.Version, num(s.Total), num(s.Max), s.Better, num(s.Evidence), s.Weakest)
+		if s.Provisional {
+			fmt.Fprintf(w, " provisional: %s", strings.Join(s.ProvisionalWhy, "; "))
+		}
+		fmt.Fprintln(w)
+		for _, c := range s.Categories {
+			if c.Flagged {
+				fmt.Fprintf(w, "flagged %s evidence=%s%% under %s%%\n", c.ID, num(c.Evidence), num(s.FlagBelow))
+			}
+		}
 		for _, c := range s.Criteria {
 			measure := "unknown"
 			if c.Measure != nil {
@@ -417,6 +426,9 @@ func printOnce(w io.Writer, snap *board.Snapshot) {
 		}
 		for i, a := range d.Actions.Actions {
 			fmt.Fprintf(w, "action %d %-28s gain=%s what_if=%s effort=%s: %s\n", i+1, a.Criterion, num(a.Gain), num(a.WhatIf), a.Effort, a.Action)
+		}
+		for i, a := range d.Actions.Measure {
+			fmt.Fprintf(w, "measure %d %-27s evidence_gain=%s what_if=%s effort=%s: %s\n", i+1, a.Criterion, num(a.EvidenceGain), num(a.WhatIf), a.Effort, a.Action)
 		}
 	}
 }

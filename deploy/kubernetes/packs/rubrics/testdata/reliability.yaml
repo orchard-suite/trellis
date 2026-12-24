@@ -1,0 +1,53 @@
+criteria:
+  apps-owned:
+    fail:                                # weighted: 4 of 8 pass, 50%: nothing
+      subjects:
+        - { state: pass, field: Critical }
+        - { state: fail, field: High }
+        - { state: fail }                # a kind without the field weighs 1
+    pass: { subjects: [{ state: pass, field: Critical }, { state: pass, field: Low }] }
+    nodata: { unknown: 3 }               # in scope, no source judged them
+    na: {}                               # no live app at all
+    unread: {}                           # nothing reads it yet
+  repos-built-right:
+    fail: { pass: 7, fail: 3 }
+    pass: { pass: 19, fail: 1 }
+    nodata: { unknown: 5 }
+    na: {}
+    unread: {}
+  error-rate:
+    fail: { subjects: [{ value: 0.5 }, { value: 5.5 }, {}] }   # 1 + 0.5 + 0 of 3
+    pass: { subjects: [{ value: 0.2 }, { value: 1 }] }
+    nodata: { subjects: [{}, {}] }
+    na: {}
+    unread: {}
+  lead-time:
+    fail: { value: 7.5 }                 # half way: half the points
+    pass: { value: 1 }
+    nodata: {}
+    unread: {}
+scores:
+  - name: everything met and read
+    total: 100
+    evidence: 100
+    provisional: false
+    fix: []
+    measure: []
+  - name: error rates not read yet, and an app has no tier
+    criteria: { error-rate: unread }
+    when: 1
+    total: 100                           # earned over read: 80 of 80
+    evidence: 80
+    provisional: true
+    measure: [error-rate]
+  - name: lead time half way and no live app
+    criteria: { lead-time: fail, apps-owned: na }
+    total: 85.71                         # (30 + 20 + 10) of 70
+    evidence: 100
+    fix: [lead-time]
+  - name: repositories at 70% and services half read
+    criteria: { repos-built-right: fail, error-rate: fail }
+    total: 75                            # (30 + 15 + 10 + 20) of 100
+    evidence: 100
+    provisional: false
+    fix: [repos-built-right, error-rate]

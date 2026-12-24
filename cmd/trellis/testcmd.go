@@ -122,19 +122,28 @@ func offline(set *pack.Set, lines map[string][]pack.StandardLine, rubrics []*rub
 	if set.Fed == nil {
 		set.Fed = map[string]pack.Fed{}
 	}
+	bring := func(id, what string) {
+		if id == "" {
+			return
+		}
+		if _, ok := set.Pack(id); ok {
+			return
+		}
+		if _, ok := set.Fed[id]; !ok {
+			set.Fed[id] = pack.Fed{}
+		}
+		left = append(left, fmt.Sprintf("%s reads pack %s, which no pack file holds: a source must bring it", what, id))
+	}
 	for _, r := range rubrics {
 		for _, c := range r.Criteria() {
-			id := c.Measure.Pack()
-			if id == "" {
-				continue
+			what := fmt.Sprintf("%s: criterion %s", r.ID, c.ID)
+			bring(c.Measure.Pack(), what)
+			if m := c.Measure.Rules; m != nil && m.In != nil {
+				bring(m.In.Pack, what)
 			}
-			if _, ok := set.Pack(id); ok {
-				continue
-			}
-			if _, ok := set.Fed[id]; !ok {
-				set.Fed[id] = pack.Fed{}
-			}
-			left = append(left, fmt.Sprintf("%s: criterion %s reads pack %s, which no pack file holds: a source must bring it", r.ID, c.ID, id))
+		}
+		if p := r.Provisional; p != nil && p.When != nil && p.When.Subjects != nil && p.When.Subjects.In != nil {
+			bring(p.When.Subjects.In.Pack, r.ID+": provisional")
 		}
 	}
 	return left

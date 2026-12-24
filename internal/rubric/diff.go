@@ -15,6 +15,9 @@ const (
 	// ByRubric: the rubric's new version measures it another way, adds
 	// it, or drops it.
 	ByRubric Cause = "rubric"
+	// ByRecord: only the weights of its subjects moved: a field a share
+	// weighs by, such as a subject's tier, was recorded or changed.
+	ByRecord Cause = "record"
 )
 
 // Diff is what moved between the score kept before and this one.
@@ -53,7 +56,10 @@ type Move struct {
 	Worse  []Thing `json:"worse,omitempty"`
 	Unread []Thing `json:"unread,omitempty"`
 	Read   []Thing `json:"read,omitempty"`
-	Why    string  `json:"why"`
+	// Reweighed are subjects whose weight moved: the field the share
+	// weighs by was recorded or changed.
+	Reweighed []Thing `json:"reweighed,omitempty"`
+	Why       string  `json:"why"`
 }
 
 // Side is where a criterion stood on one day.
@@ -151,9 +157,10 @@ func move(was, now CriterionScore, b Better, versioned bool, version int) (Move,
 			m.Read = append(m.Read, t)
 		}
 	}
+	m.Reweighed = reweighed(was.Reading.Weighed, now.Reading.Weighed)
 	measured := !sameMeasure(was.Measure, now.Measure)
 	moved := was.State != now.State || was.Points != now.Points || measured || was.Digest != now.Digest ||
-		len(m.Worse)+len(m.Better)+len(m.Unread)+len(m.Read) > 0
+		len(m.Worse)+len(m.Better)+len(m.Unread)+len(m.Read)+len(m.Reweighed) > 0
 	if !moved {
 		return m, false
 	}
@@ -166,18 +173,46 @@ func move(was, now CriterionScore, b Better, versioned bool, version int) (Move,
 		case now.Part != "":
 			m.Why = fmt.Sprintf("v%d weighs it another way", version)
 		}
-	case was.State == Unknown && now.State != Unknown:
-		m.Cause, m.Why = ByEvidence, "its measure could be read again"
+	case was.State == Unknown && now.State != Unknown && now.State != NotApplicable:
+		m.Cause, m.Why = ByEvidence, "its measure was read, where it was not the day before"
 	case now.State == Unknown:
 		m.Cause, m.Why = ByEvidence, "its measure could not be read: "+now.Reading.Reason
+	case was.State == NotApplicable:
+		m.Cause, m.Why = ByEstate, "subjects came into its scope"
+	case now.State == NotApplicable:
+		m.Cause, m.Why = ByEstate, "no subject is in its scope now"
 	case len(m.Worse)+len(m.Better) > 0:
 		m.Cause, m.Why = ByEstate, fmt.Sprintf("%d now fail and %d no longer do", len(m.Worse), len(m.Better))
+		if len(m.Reweighed) > 0 {
+			m.Why += fmt.Sprintf("; %d were weighed anew", len(m.Reweighed))
+		}
+	case len(m.Reweighed) > 0:
+		m.Cause, m.Why = ByRecord, fmt.Sprintf("%d were weighed anew: the field the share weighs by was recorded or changed", len(m.Reweighed))
 	case len(m.Unread)+len(m.Read) > 0:
 		m.Cause, m.Why = ByEvidence, fmt.Sprintf("%d could not be judged and %d could again", len(m.Unread), len(m.Read))
 	default:
 		m.Cause, m.Why = ByEstate, "what it measures changed"
 	}
 	return m, true
+}
+
+// reweighed are the subjects weighed on both days whose weight moved.
+func reweighed(was, now []Weighed) []Thing {
+	if len(was) == 0 || len(now) == 0 {
+		return nil
+	}
+	before := make(map[Thing]float64, len(was))
+	for _, w := range was {
+		before[Thing{w.Kind, w.Key}] = w.Weight
+	}
+	var out []Thing
+	for _, w := range now {
+		t := Thing{w.Kind, w.Key}
+		if old, ok := before[t]; ok && old != w.Weight {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func sameMeasure(a, b *float64) bool {
