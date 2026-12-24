@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.20.0](https://github.com/orchard-suite/trellis/compare/v6.19.0...v6.20.0) (2026-12-24)
+
+### Features
+
+* **trellis:** judge an api's inline definition ([4dcde59](https://github.com/orchard-suite/trellis/commit/4dcde5987c05b7575e25e45dab2c652a9ba9fada))
+
 ## [6.19.0](https://github.com/orchard-suite/trellis/compare/v6.18.1...v6.19.0) (2026-12-24)
 
 ### Features
