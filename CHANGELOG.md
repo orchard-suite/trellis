@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.19.0](https://github.com/orchard-suite/trellis/compare/v6.18.1...v6.19.0) (2026-12-24)
+
+### Features
+
+* **trellis:** add the subjects rubric measure ([40de6a6](https://github.com/orchard-suite/trellis/commit/40de6a6d59145a984e286f16f25dc7de91ead449))
+
 ## [6.18.1](https://github.com/orchard-suite/trellis/compare/v6.18.0...v6.18.1) (2026-12-23)
 
 ### Bug Fixes
