@@ -156,6 +156,7 @@ type Measure struct {
 	Tier     *TierMeasure     `yaml:"tier" json:"tier,omitempty"`
 	Coverage *CoverageMeasure `yaml:"coverage" json:"coverage,omitempty"`
 	Query    *QueryMeasure    `yaml:"query" json:"query,omitempty"`
+	Subjects *SubjectsMeasure `yaml:"subjects" json:"subjects,omitempty"`
 }
 
 // RulesMeasure is the share of a pack's subjects that pass every named
@@ -165,6 +166,24 @@ type RulesMeasure struct {
 	Pack  string   `yaml:"pack" json:"pack"`
 	Rules []string `yaml:"rules" json:"rules"`
 	Scope string   `yaml:"scope" json:"scope,omitempty"`
+}
+
+// SubjectsMeasure is the share of the subjects of one kind, optionally
+// only those one pack's scope admits, that pass every counted rule of
+// every pack that applies to them: the estate's packs and those sources
+// bring alike. A subject with any open finding, or any rule that applies
+// and had no data, does not pass; a rule out of its scope or skipped does
+// not count against it.
+type SubjectsMeasure struct {
+	Kind string     `yaml:"kind" json:"kind"`
+	In   *PackScope `yaml:"in" json:"in,omitempty"`
+}
+
+// PackScope names one scope of one pack, evaluated as the pack evaluates
+// it.
+type PackScope struct {
+	Pack  string `yaml:"pack" json:"pack"`
+	Scope string `yaml:"scope" json:"scope"`
 }
 
 // TierMeasure is the share of a tiered pack's subjects at or above a tier.
@@ -495,8 +514,17 @@ func (k *Criterion) validate() error {
 			bad("a query measure names the saved query's id and its value: count, or a column")
 		}
 	}
+	if m.Subjects != nil {
+		n++
+		if m.Subjects.Kind == "" {
+			bad("a subjects measure names the kind of subject it reads")
+		}
+		if in := m.Subjects.In; in != nil && (in.Pack == "" || in.Scope == "") {
+			bad("a subjects measure's in names a pack and one of its scopes")
+		}
+	}
 	if n != 1 {
-		bad("a measure is exactly one of rules, tier, coverage, or query")
+		bad("a measure is exactly one of rules, tier, coverage, query, or subjects")
 	}
 	b := k.Bands
 	if b.Met.Min == nil && b.Met.Max == nil {
@@ -521,13 +549,16 @@ func (k *Criterion) validate() error {
 	return errors.Join(errs...)
 }
 
-// Pack is the pack a rules or tier measure reads, and none for another.
+// Pack is the pack a rules or tier measure reads, or whose scope a
+// subjects measure reads, and none for another.
 func (m Measure) Pack() string {
 	switch {
 	case m.Rules != nil:
 		return m.Rules.Pack
 	case m.Tier != nil:
 		return m.Tier.Pack
+	case m.Subjects != nil && m.Subjects.In != nil:
+		return m.Subjects.In.Pack
 	}
 	return ""
 }
@@ -571,6 +602,12 @@ func (m Measure) Words() string {
 			}
 		}
 		return "The share of " + what + " that at least one counted rule checks."
+	case m.Subjects != nil:
+		s := fmt.Sprintf("The share of the %s subjects", m.Subjects.Kind)
+		if in := m.Subjects.In; in != nil {
+			s += fmt.Sprintf(" in the %s pack's %s scope", in.Pack, in.Scope)
+		}
+		return s + " that pass every counted rule of every pack that applies to them, the packs sources bring included; a rule with no data is not a pass."
 	case m.Query != nil:
 		if m.Query.Value == Count {
 			return fmt.Sprintf("How many rows the catalog's saved query %s matches.", m.Query.ID)

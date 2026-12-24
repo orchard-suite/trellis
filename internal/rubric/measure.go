@@ -46,7 +46,9 @@ type Reading struct {
 	// Reason says why the measure is unknown.
 	Reason string `json:"reason,omitempty"`
 	// Rules are the rules the measure reads, and Findings their open
-	// findings this pass.
+	// findings this pass. A subjects measure reads every rule of its kind,
+	// so it names only those that hold a subject it covers back, and
+	// counts only the open findings on the subjects it covers.
 	Rules    []string `json:"rules,omitempty"`
 	Findings int      `json:"findings"`
 	// Unheld counts the lines a coverage measure names that the set does
@@ -116,6 +118,8 @@ func (idx *index) read(m Measure) Reading {
 		return idx.coverage(m.Coverage)
 	case m.Query != nil:
 		return idx.query(m.Query)
+	case m.Subjects != nil:
+		return idx.kind(m.Subjects)
 	}
 	return unknown("the measure names nothing to read")
 }
@@ -228,6 +232,99 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 		}
 	}
 	return share(out, fmt.Sprintf("none of the %s pack's subjects is one %s applies to", m.Pack, strings.Join(m.Rules, ", ")))
+}
+
+// kind reads every subject of one kind, inside the named pack scope when
+// there is one, against every counted rule of the pass's set that judges
+// the kind: a subject passes only when each rule that applies to it
+// passes, a waived failure counting as a pass, as the judge counts it. A
+// subject no counted rule applies to is in no count, as the judge's.
+func (idx *index) kind(m *SubjectsMeasure) Reading {
+	set := idx.in.Set
+	if set == nil {
+		return unknown("the pass judged with no packs")
+	}
+	counted := map[string]bool{}
+	for _, r := range set.Rules() {
+		if r.Kind == m.Kind && r.RunsIn(pack.Board) && r.PhaseAt(idx.in.At) == pack.Counted {
+			counted[r.ID] = true
+		}
+	}
+	if len(counted) == 0 {
+		return unknown("no counted rule of any pack the board judges with judges %s subjects", m.Kind)
+	}
+	var inScope func(kind, key string) (bool, error)
+	where := ""
+	if m.In != nil {
+		p, ok := set.Pack(m.In.Pack)
+		if !ok {
+			return unknown("the board does not judge with the %s pack", m.In.Pack)
+		}
+		if !p.HasScope(m.In.Scope) {
+			return unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+		}
+		inScope = idx.scope(p, m.In.Scope)
+		where = fmt.Sprintf(" in the %s pack's %s scope", m.In.Pack, m.In.Scope)
+	}
+	out := Reading{}
+	holding := map[string]bool{}
+	for _, sv := range idx.subjects {
+		if sv.Kind != m.Kind {
+			continue
+		}
+		applied := false
+		var failing, unread []string
+		for id, st := range sv.Answers {
+			if !counted[id] {
+				continue
+			}
+			applied = true
+			switch st {
+			case judge.CheckFail:
+				failing = append(failing, id)
+			case judge.CheckUnknown:
+				unread = append(unread, id)
+			}
+		}
+		if !applied {
+			continue
+		}
+		thing := Thing{Kind: sv.Kind, Key: sv.Key}
+		if inScope != nil {
+			in, err := inScope(sv.Kind, sv.Key)
+			if err != nil {
+				out.Unknown++
+				out.Unread = append(out.Unread, thing)
+				continue
+			}
+			if !in {
+				continue
+			}
+		}
+		for _, f := range sv.Findings {
+			if f.State == judge.Open && counted[f.Rule] {
+				out.Findings++
+			}
+		}
+		switch {
+		case len(failing) > 0:
+			out.Fail++
+			out.Failing = append(out.Failing, thing)
+		case len(unread) > 0:
+			out.Unknown++
+			out.Unread = append(out.Unread, thing)
+		default:
+			out.Pass++
+		}
+		for _, id := range append(failing, unread...) {
+			holding[id] = true
+		}
+	}
+	for id := range holding {
+		out.Rules = append(out.Rules, id)
+	}
+	sort.Strings(out.Rules)
+	return share(out, fmt.Sprintf("no %s subject%s is one a counted rule applies to", m.Kind, where))
 }
 
 // scope answers whether a subject of the estate is inside a pack scope,

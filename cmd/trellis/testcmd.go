@@ -79,7 +79,9 @@ func runTest(args []string) error {
 	}
 	left := offline(board, lib.StandardLines(nil), rubrics)
 	for _, r := range rubrics {
-		problems = append(problems, rubric.Refer(r, board)...)
+		bad, later := rubric.ReferOffline(r, board)
+		problems = append(problems, bad...)
+		left = append(left, later...)
 	}
 	for _, p := range problems {
 		fmt.Println(p)

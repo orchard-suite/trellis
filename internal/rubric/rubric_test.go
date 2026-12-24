@@ -186,8 +186,8 @@ func TestParseRefusesWhatDoesNotAddUp(t *testing.T) {
 	cases := map[string]struct{ from, to, want string }{
 		"weights":        {"weight: 60", "weight: 50", "the categories weigh 90 and max is 100"},
 		"points":         {"points: 30\n        measure: { rules", "points: 25\n        measure: { rules", "criteria's points add up to 55"},
-		"two measures":   {"measure: { tier: { pack: build, at_least: conformant } }", "measure: { tier: { pack: build, at_least: conformant }, coverage: { lines: baseline } }", "exactly one of rules, tier, coverage, or query"},
-		"no measure":     {"measure: { tier: { pack: build, at_least: conformant } }", "measure: {}", "exactly one of rules, tier, coverage, or query"},
+		"two measures":   {"measure: { tier: { pack: build, at_least: conformant } }", "measure: { tier: { pack: build, at_least: conformant }, coverage: { lines: baseline } }", "exactly one of rules, tier, coverage, query, or subjects"},
+		"no measure":     {"measure: { tier: { pack: build, at_least: conformant } }", "measure: {}", "exactly one of rules, tier, coverage, query, or subjects"},
 		"effort":         {"effort: M", "effort: XL", "effort"},
 		"earns":          {"earns: 0.5", "earns: 1.5", "earns"},
 		"met band":       {"met: { max: 0 }", "met: {}", "met band"},

@@ -12,7 +12,7 @@ category, an evidence share (how much of it could be read), the day's
 diff with the cause of each move, and the ranked actions with what-ifs.
 
 trellis's `README.md` is the reference: its section Rubrics holds the
-format with a full example, the four measures, the cases, the pin, the
+format with a full example, the five measures, the cases, the pin, the
 diff's causes, the sink's four roles, the API, and aggregates. Read the part you need
 there; this skill is how to work with one.
 
@@ -20,7 +20,8 @@ there; this skill is how to work with one.
 
 1. A rubric reads verdicts, so what it measures must already be judged.
    For each criterion, find the pack and rule, the tiered pack, the set
-   of lines, or the catalog's saved query that answers it. If nothing
+   of lines, the kind of subject every pack judges, or the catalog's
+   saved query that answers it. If nothing
    judges it yet, the work is a rule in a pack first (with its three
    fixtures), never a measure that guesses.
 2. Find the estate's standard: the lines the rubric scores against, and
@@ -35,9 +36,9 @@ there; this skill is how to work with one.
 - Category weights add up to `max`; each category's criteria's points add
   up to its weight. A criterion's id is its name across versions: keep it
   when it is measured another way, so the diff can say the rubric moved it.
-- Each criterion has exactly one measure (`rules`, `tier`, `coverage`, or
-  `query`), a `met` band and, when partial credit makes sense, a
-  `partial` band that `earns` a share below 1.
+- Each criterion has exactly one measure (`rules`, `tier`, `coverage`,
+  `query`, or `subjects`), a `met` band and, when partial credit makes
+  sense, a `partial` band that `earns` a share below 1.
 - A `coverage` measure reads the lines of `edition` or a built-in set:
   all of them, those of one `area`, or exactly the lines `refs` names
   (`coverage: { lines: edition, refs: [PLAT-2005, PLAT-2048] }`). Use
@@ -45,6 +46,16 @@ there; this skill is how to work with one.
   name every line the document lists, positions or not: a line the set
   does not hold fails, as a line no rule checks. Never `refs` and `area`
   together.
+- A `subjects` measure asks whether each subject of one kind is built
+  right across every pillar: the share that passes every counted rule
+  of every pack that judges the kind, the packs sources bring (Azure
+  Policy, Advisor, Defender, the resiliency library) included, with no
+  data as not passing
+  (`subjects: { kind: azure_resource, in: { pack: azure, scope: production } }`).
+  `in` is optional and names one pack's scope. Use it in place of a
+  `rules` measure that would have to list every rule, and in place of a
+  saved query that sums verdicts in the catalog. Its `rules` in a reading
+  are the rules holding a covered subject back.
 - `action` is one sentence a person can do that meets it. `effort` is S,
   M, or L. These rank the actions, so write them as you would a ticket.
 - Every version has a change-log entry: its day, what moved, and the
@@ -62,7 +73,8 @@ It names every problem: a weight that does not add up, a measure naming a
 rule, scope, tier, or set the board does not judge, or a case that gives
 the wrong state. Fix each and run it again until it prints 0 problems.
 Lines it prints as `left to install` are not problems: an edition's
-lines and a source's pack are known only to an install, which holds the
+lines, a source's pack, and a kind only a source's pack judges are
+known only to an install, which holds the
 rubric to them.
 
 ## An aggregate: one score from several rubrics

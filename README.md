@@ -1542,7 +1542,7 @@ changes:                         # newest first; one entry for every version up 
   - { version: 1, date: 2026-11-01, what: The first version., record: PLAT-0001 }
 ```
 
-A measure is exactly one of four:
+A measure is exactly one of five:
 
 | Measure | Reads | Value |
 |---|---|---|
@@ -1550,6 +1550,7 @@ A measure is exactly one of four:
 | `tier: { pack, at_least }` | Every subject of a tiered pack | The share at that tier or above |
 | `coverage: { lines, area }` or `coverage: { lines, refs }` | The lines of a built-in set (`baseline`) or of the edition in force (`edition`): in one `area` when named, or exactly the lines `refs` names, in its order | The share that at least one counted rule checks |
 | `query: { id, value }` | A saved query of the catalog, read by the `orrery` source's `queries` | Its row count (`count`), or a column of its first row |
+| `subjects: { kind, in: { pack, scope } }` | Every subject of one kind, inside one pack's `scope` when `in` names it, against every counted rule of every pack that judges the kind | The share that passes them all, in percent |
 
 A rubric whose categories are not the standard's areas, such as one per
 document of the standard, names each criterion's lines with `refs`:
@@ -1568,6 +1569,27 @@ the reading's `unheld` says how many named lines the set does not hold.
 line twice. The refs are part of the criterion's fingerprint, so changing
 them is a `rubric` move.
 
+A `subjects` measure asks whether a subject is built right across every
+pillar: it passes only when nothing anywhere fails on it and nothing that
+applies to it went unread. It reads every counted rule that judges the
+kind and runs on the board: the estate's packs and the packs sources
+bring alike, such as Azure Policy's, Advisor's, Defender's, and the
+resiliency library's. A rule that applies and fails, unwaived, fails the
+subject; one that applies and had no data leaves it unread, which counts
+as not passing; a failure under a valid waiver passes, as the judge
+counts it; and a rule out of its scope or skipped does not count at all.
+`in` evaluates the scope as the pack does, with the pack's parameters; a
+subject no counted rule applies to is in no count, as in the judge's. The
+reading names the failing and unread subjects, so the diff and the
+actions work as for `rules`, and its `rules` are the rules that hold a
+covered subject back, with the open findings on the covered subjects.
+With no counted rule judging the kind, or no subject in the scope, it is
+`unknown`:
+
+```yaml
+measure: { subjects: { kind: azure_resource, in: { pack: azure, scope: production } } }
+```
+
 A share counts the subjects no source could judge as not passing, since
 no data is never a pass. A measure nothing could read is `unknown`: it
 earns no points, it is never zero, and it lowers the score's `evidence`,
@@ -1578,9 +1600,10 @@ earns the share `earns` gives, above 0 and below 1; anything else is
 
 A rubric is refused, whole, when it breaks a rule of the format: a weight
 its criteria do not add up to, weights that miss `max`, a measure that is
-not exactly one of the four, a band with no bound, an id used twice, or a
+not exactly one of the five, a band with no bound, an id used twice, or a
 version the change log lacks. It is refused too when it names what the
-board does not judge: a pack, a rule, a scope, a tier, or a set of lines.
+board does not judge: a pack, a rule, a scope, a tier, a set of lines, or
+a kind of subject no pack judges.
 
 ### Its cases
 
@@ -1606,8 +1629,9 @@ an install runs them before an edition takes the rubric. Offline, the
 test holds each measure to the built-in sets and every pack the folder
 could switch on. What only an install knows it leaves to the install,
 and prints as `left to install`: a coverage of the `edition`, whose lines
-come from the hub, and a pack no pack file holds, which a source must
-bring.
+come from the hub, a pack no pack file holds, which a source must
+bring, and a kind a `subjects` measure reads that no pack file judges,
+which a pack a source brings must judge.
 
 ### How an edition pins one
 
