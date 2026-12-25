@@ -101,7 +101,7 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 		if bp := s.names[roleAssessment]; bp != "" {
 			checks := map[string]any{}
 			for _, c := range sc.Criteria {
-				checks[c.ID] = c.State.Check()
+				checks[c.ID] = c.Check()
 			}
 			fields := map[string]any{
 				"rubric": sc.Rubric, "kind": sc.Subject.Kind, "subject": sc.Subject.Key,
@@ -160,7 +160,7 @@ func (s *Sink) Assessments(snap *board.Snapshot) []Entity {
 			}
 			for _, c := range sc.Criteria {
 				fields := map[string]any{
-					"rubric": sc.Rubric, "category": c.Category, "criterion": c.ID, "state": string(c.State),
+					"rubric": sc.Rubric, "category": c.Category, "criterion": c.ID, "state": c.Shown(),
 					"points": c.Points, "max": c.Max, "lost": c.Lost, "evidence": c.Evidence, "gain": gains[c.ID],
 					"rule": strings.Join(c.Reading.Rules, ", "), "findings": c.Reading.Findings,
 					"board": link + "&criterion=" + url.QueryEscape(c.ID),
@@ -243,7 +243,7 @@ func BuildRubricCards(c *RubricCards, assessment string, snap *board.Snapshot) m
 		}
 		out[c.idOf(r.ID)] = Scorecard{
 			Title:       r.Title,
-			Description: fmt.Sprintf("Each criterion of rubric %s v%d, scored by trellis: met passes, partial and missing fail, a measure no source could read is unknown, and one with nothing in its scope passes, as nothing fails it.", r.ID, r.Version),
+			Description: fmt.Sprintf("Each criterion of rubric %s v%d, scored by trellis: met passes, partial and missing fail, a measure no source could read (unknown) or one the rubric leaves unread (not_read) holds it below the level, and one with nothing in its scope (not_applicable) is left out.", r.ID, r.Version),
 			Levels:      []ScorecardLevel{{Name: "Met"}},
 			Blueprints:  map[string]ScorecardPart{assessment: {Where: ScorecardFilter{Field: "rubric", Op: "eq", Value: r.ID}, Rules: map[string][]ScorecardRule{"Met": rules}}},
 		}

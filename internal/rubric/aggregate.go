@@ -211,6 +211,9 @@ func settleParts(r *Rubric, readings []Reading, at time.Time, met []string) Scor
 				cr.Points = cr.Lost
 			}
 			out := pc.State == NotApplicable || (ex && pc.State == Unknown)
+			// Not read in its part, or in an aggregate that excludes what
+			// is unread: either way out of the score.
+			cr.NotRead = pc.State == Unknown && (pc.NotRead || ex)
 			if pc.State == NotApplicable || (ex && pc.State == Unknown && r.Better == Lower) {
 				cr.Points = 0
 			}

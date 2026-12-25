@@ -239,6 +239,17 @@ generated, and the next render replaces them.
 - In the catalog, the assessment, its categories, and its criteria, when
   the estate's sink names those roles, and the rubric's scorecard.
 
+Each criterion reads one of six ways, the same on the board, in the
+catalog, and in `trellis once`: `met`, `partial`, `missing`, `unknown`
+(no data, in a rubric that counts what is unread: it earns nothing),
+`not_read` (left out of the score by `unread: excluded`; the API keeps
+`state: unknown` with `not_read: true`), and `not_applicable` (nothing in
+its scope). The assessment's `checks` map gives each criterion as `pass`
+(met), `fail` (partial or missing), `unknown`, `not_read`, or
+`not_applicable`; the rubric's scorecard holds an assessment below Met
+for `unknown` and `not_read`, and leaves out what does not apply. Never
+count `not_read` or `not_applicable` as passing.
+
 For an aggregate, name the part of each move and action (its
 `category`, and `part`, the part rubric's version), and give a part's
 own score from its category's `part`.

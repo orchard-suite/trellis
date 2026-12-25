@@ -422,7 +422,7 @@ func printOnce(w io.Writer, snap *board.Snapshot) {
 			if c.Measure != nil {
 				measure = num(*c.Measure) + c.Unit
 			}
-			fmt.Fprintf(w, "criterion %-28s %-8s %s/%s measure=%s %s\n", c.ID, c.State, num(c.Points), num(c.Max), measure, c.Reading.Reason)
+			fmt.Fprintf(w, "criterion %-28s %-8s %s/%s measure=%s %s\n", c.ID, c.Shown(), num(c.Points), num(c.Max), measure, c.Reading.Reason)
 		}
 		for i, a := range d.Actions.Actions {
 			fmt.Fprintf(w, "action %d %-28s gain=%s what_if=%s effort=%s: %s\n", i+1, a.Criterion, num(a.Gain), num(a.WhatIf), a.Effort, a.Action)

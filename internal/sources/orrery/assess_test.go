@@ -3,6 +3,7 @@ package orrery
 import (
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -304,5 +305,149 @@ func TestTheSinkWritesAnAggregatesPartsAsItsCategories(t *testing.T) {
 	rules := cards["trellis_rubric_whole"].Blueprints["plat_assessment"].Rules["Met"]
 	if len(rules) != 3 || rules[0].ID != "platform_unseen" || rules[0].Judged != (Judged{Field: "checks", Check: "platform/unseen"}) {
 		t.Fatalf("the aggregate's scorecard has a rule per part criterion: %+v", rules)
+	}
+}
+
+const statesCounted = `
+rubric: counted
+title: Counted
+version: 1
+better: higher
+max: 40
+subject: { kind: organization, key: acme }
+categories:
+  - id: all
+    title: All
+    weight: 40
+    criteria:
+      - { id: met, title: Met, why: w, points: 10, measure: { query: { id: q-met, value: count } }, bands: { met: { max: 0 } }, action: a, effort: S }
+      - { id: partial, title: Partial, why: w, points: 10, measure: { query: { id: q-partial, value: count } }, bands: { met: { max: 0 }, partial: { max: 5, earns: 0.5 } }, action: a, effort: S }
+      - { id: missing, title: Missing, why: w, points: 10, measure: { query: { id: q-missing, value: count } }, bands: { met: { max: 0 } }, action: a, effort: S }
+      - { id: nodata, title: No data, why: w, points: 10, measure: { query: { id: q-nodata, value: count } }, bands: { met: { max: 0 } }, action: a, effort: S }
+changes:
+  - { version: 1, date: 2026-12-01, what: The first version. }
+`
+
+const statesExcluded = `
+rubric: excluded
+title: Excluded
+version: 1
+better: higher
+max: 30
+unread: excluded
+subject: { kind: organization, key: acme }
+categories:
+  - id: all
+    title: All
+    weight: 30
+    criteria:
+      - { id: met, title: Met, why: w, points: 10, measure: { query: { id: q-met, value: count } }, bands: { met: { max: 0 } }, action: a, effort: S }
+      - { id: unread, title: Unread, why: w, points: 10, measure: { query: { id: q-unread, value: count } }, bands: { met: { max: 0 } }, action: a, effort: S }
+      - { id: na, title: Not applicable, why: w, points: 10, measure: { query: { id: q-na, value: count } }, bands: { met: { max: 0 } }, action: a, effort: S }
+changes:
+  - { version: 1, date: 2026-12-01, what: The first version. }
+`
+
+const statesWhole = `
+rubric: whole
+title: Whole
+version: 1
+better: higher
+max: 100
+subject: { kind: organization, key: acme }
+parts:
+  - { rubric: counted, weight: 50 }
+  - { rubric: excluded, weight: 50 }
+changes:
+  - { version: 1, date: 2026-12-01, what: The first version. }
+`
+
+// statesSnapshot scores a rubric that counts what is unread, one that
+// excludes it, and an aggregate over both, from readings that give every
+// state; wholeUnread is the aggregate's own unread setting.
+func statesSnapshot(t *testing.T, wholeUnread string) *board.Snapshot {
+	t.Helper()
+	whole := statesWhole
+	if wholeUnread != "" {
+		whole = strings.Replace(whole, "max: 100\n", "max: 100\nunread: "+wholeUnread+"\n", 1)
+	}
+	var all []*rubric.Rubric
+	for _, doc := range []string{statesCounted, statesExcluded, whole} {
+		r, err := rubric.Parse([]byte(doc), "rubrics/x.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, r)
+	}
+	bound, err := rubric.Bind(all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := func(v float64) rubric.Reading { return rubric.Reading{Known: true, Value: v} }
+	counted := []rubric.Reading{known(0), known(3), known(9), {Reason: "no source read it"}}
+	excluded := []rubric.Reading{known(0), {Reason: "the pack does not run yet"}, {Empty: true, Reason: "none of the pack's subjects is one the rules apply to"}}
+	readings := map[string][]rubric.Reading{"counted": counted, "excluded": excluded, "whole": append(append([]rubric.Reading{}, counted...), excluded...)}
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	snap := &board.Snapshot{RefreshedAt: at, Rubrics: bound}
+	for _, r := range bound {
+		snap.Scores = append(snap.Scores, rubric.Day{Score: rubric.Settle(r, readings[r.ID], at)})
+	}
+	return snap
+}
+
+// TestTheChecksMapHoldsEachCriterionsOwnState: pass, fail (partial or
+// missing), unknown, not_read, and not_applicable, alike in the checks map
+// and the criterion's own state, for a rubric and for an aggregate.
+func TestTheChecksMapHoldsEachCriterionsOwnState(t *testing.T) {
+	metrics, _ := meter.New()
+	write := Write{Assessment: "plat_assessment", AssessmentCriterion: "plat_assessment_criterion"}
+	sink, err := NewSink(nil, "https://trellis.test", trellis.Blueprints, write, nil, func() []string { return nil }, metrics, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, wholeUnread, rubric string
+		checks, states            map[string]string
+	}{
+		{name: "counted", rubric: "counted",
+			checks: map[string]string{"met": "pass", "partial": "fail", "missing": "fail", "nodata": "unknown"},
+			states: map[string]string{"met": "met", "partial": "partial", "missing": "missing", "nodata": "unknown"}},
+		{name: "excluded", rubric: "excluded",
+			checks: map[string]string{"met": "pass", "unread": "not_read", "na": "not_applicable"},
+			states: map[string]string{"met": "met", "unread": "not_read", "na": "not_applicable"}},
+		{name: "aggregate that counts", rubric: "whole",
+			checks: map[string]string{"counted/met": "pass", "counted/partial": "fail", "counted/missing": "fail", "counted/nodata": "unknown", "excluded/met": "pass", "excluded/unread": "not_read", "excluded/na": "not_applicable"},
+			states: map[string]string{"counted/met": "met", "counted/partial": "partial", "counted/missing": "missing", "counted/nodata": "unknown", "excluded/met": "met", "excluded/unread": "not_read", "excluded/na": "not_applicable"}},
+		{name: "aggregate that excludes", wholeUnread: "excluded", rubric: "whole",
+			checks: map[string]string{"counted/met": "pass", "counted/partial": "fail", "counted/missing": "fail", "counted/nodata": "not_read", "excluded/met": "pass", "excluded/unread": "not_read", "excluded/na": "not_applicable"},
+			states: map[string]string{"counted/met": "met", "counted/partial": "partial", "counted/missing": "missing", "counted/nodata": "not_read", "excluded/met": "met", "excluded/unread": "not_read", "excluded/na": "not_applicable"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entities := sink.Assessments(statesSnapshot(t, tc.wholeUnread))
+			key := tc.rubric + "/organization/acme"
+			var checks map[string]any
+			states := map[string]string{}
+			for _, e := range entities {
+				switch {
+				case e.Blueprint == "plat_assessment" && e.Key == key:
+					checks = e.Fields["checks"].(map[string]any)
+				case e.Blueprint == "plat_assessment_criterion" && e.Fields["rubric"] == tc.rubric:
+					states[e.Fields["criterion"].(string)] = e.Fields["state"].(string)
+				}
+			}
+			if len(checks) != len(tc.checks) {
+				t.Fatalf("checks %v, want %v", checks, tc.checks)
+			}
+			for id, want := range tc.checks {
+				if checks[id] != want {
+					t.Errorf("checks[%s] = %v, want %s", id, checks[id], want)
+				}
+			}
+			for id, want := range tc.states {
+				if states[id] != want {
+					t.Errorf("criterion %s state %q, want %q", id, states[id], want)
+				}
+			}
+		})
 	}
 }

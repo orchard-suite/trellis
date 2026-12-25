@@ -25,17 +25,12 @@ const (
 	NotApplicable State = "not_applicable"
 )
 
-// Check is the state as a catalog scorecard reads it: pass, fail, or
-// unknown. Nothing fails a criterion that does not apply.
-func (s State) Check() string {
-	switch s {
-	case Met, NotApplicable:
-		return "pass"
-	case Unknown:
-		return "unknown"
-	}
-	return "fail"
-}
+// NotRead is the word a reader is shown for an unknown criterion that its
+// rubric leaves out of the score (unread: excluded): it is not read, where
+// an unknown criterion of a rubric that counts what is unread had no data
+// and earns nothing. The score keeps the state unknown either way, with
+// CriterionScore.NotRead beside it.
+const NotRead = "not_read"
 
 // Score is one rubric scored over one pass.
 type Score struct {
@@ -136,9 +131,41 @@ type CriterionScore struct {
 	// Digest is what the criterion asks, so two versions are compared by
 	// what they measure.
 	Digest string `json:"digest"`
+	// NotRead is set on an unknown criterion that is out of the score: its
+	// rubric, or the part it comes from, excludes what is unread.
+	NotRead bool `json:"not_read,omitempty"`
 	// Part is set on an aggregate's criterion: the part rubric it comes
 	// from, as rubric@vN, with the parts between when parts nest.
 	Part string `json:"part,omitempty"`
+}
+
+// Shown is the criterion's state as every reader shows it: its state, or
+// not_read for one out of the score.
+func (c CriterionScore) Shown() string {
+	if c.NotRead {
+		return NotRead
+	}
+	return string(c.State)
+}
+
+// Check is the criterion's state as a catalog's checks map holds it: pass
+// when met; fail when partial or missing; unknown when it had no data;
+// not_read when its rubric leaves it out of the score; and not_applicable
+// when nothing is in its scope. A scorecard holds an entity below a level
+// for unknown and not_read alike, and leaves out a criterion that does not
+// apply: neither ever reads as a pass.
+func (c CriterionScore) Check() string {
+	switch {
+	case c.State == Met:
+		return "pass"
+	case c.State == NotApplicable:
+		return string(NotApplicable)
+	case c.NotRead:
+		return NotRead
+	case c.State == Unknown:
+		return string(Unknown)
+	}
+	return "fail"
 }
 
 // Day is a rubric's day: its score, what moved since the day before, and
@@ -259,7 +286,7 @@ func Settle(r *Rubric, readings []Reading, at time.Time, met ...string) Score {
 			if ex {
 				digest = excludedDigest(digest)
 			}
-			cr := CriterionScore{ID: c.ID, Category: cat.ID, Title: c.Title, State: state, Unit: c.Measure.Unit(), Max: c.Points, Points: points, Lost: lost, Evidence: ev, Reading: rd, Digest: digest}
+			cr := CriterionScore{ID: c.ID, Category: cat.ID, Title: c.Title, State: state, NotRead: ex && state == Unknown, Unit: c.Measure.Unit(), Max: c.Points, Points: points, Lost: lost, Evidence: ev, Reading: rd, Digest: digest}
 			if rd.Known {
 				v := rd.Value
 				cr.Measure = &v
@@ -432,15 +459,18 @@ type Action struct {
 	Criterion string `json:"criterion"`
 	Category  string `json:"category"`
 	// Part is the part rubric an aggregate's action comes from.
-	Part     string     `json:"part,omitempty"`
-	Kind     ActionKind `json:"kind"`
-	Title    string     `json:"title"`
-	State    State      `json:"state"`
-	Action   string     `json:"action"`
-	Effort   Effort     `json:"effort"`
-	Refs     []string   `json:"refs,omitempty"`
-	Rules    []string   `json:"rules,omitempty"`
-	Findings int        `json:"findings"`
+	Part  string     `json:"part,omitempty"`
+	Kind  ActionKind `json:"kind"`
+	Title string     `json:"title"`
+	State State      `json:"state"`
+	// NotRead is set when the criterion is out of the score, as its
+	// score's NotRead is.
+	NotRead  bool     `json:"not_read,omitempty"`
+	Action   string   `json:"action"`
+	Effort   Effort   `json:"effort"`
+	Refs     []string `json:"refs,omitempty"`
+	Rules    []string `json:"rules,omitempty"`
+	Findings int      `json:"findings"`
 	// Gain is the points it wins back; WhatIf is the total scored again
 	// with it met.
 	Gain   float64 `json:"gain"`
@@ -475,7 +505,7 @@ func Rank(r *Rubric, readings []Reading, s Score) Actions {
 		}
 		what := Settle(r, readings, s.At, c.ID)
 		rd := readings[i]
-		a := Action{Criterion: c.ID, Category: c.Category, Part: s.Criteria[i].Part, Kind: FixAction, Title: c.Title, State: st, Action: c.Action, Effort: c.Effort, Refs: c.Refs, Rules: rd.Rules, Findings: rd.Findings, Gain: gain(r.Better, s.Total, what.Total), WhatIf: what.Total}
+		a := Action{Criterion: c.ID, Category: c.Category, Part: s.Criteria[i].Part, Kind: FixAction, Title: c.Title, State: st, NotRead: s.Criteria[i].NotRead, Action: c.Action, Effort: c.Effort, Refs: c.Refs, Rules: rd.Rules, Findings: rd.Findings, Gain: gain(r.Better, s.Total, what.Total), WhatIf: what.Total}
 		if st == Unknown {
 			a.Kind, a.EvidenceGain = MeasureAction, round(what.Evidence-s.Evidence)
 			out.Measure = append(out.Measure, a)

@@ -7,9 +7,9 @@
 import { el, num, plural, meter, empty, pctOf } from './ui.js';
 import { head, panel } from './views.js';
 
-const STATE_WORDS = { met: 'Met', partial: 'Partial', missing: 'Missing', unknown: 'Not read', not_applicable: 'Not applicable' };
+const STATE_WORDS = { met: 'Met', partial: 'Partial', missing: 'Missing', unknown: 'Unknown', not_read: 'Not read', not_applicable: 'Not applicable' };
 const CAUSE_WORDS = { estate: 'The estate changed', evidence: 'The evidence changed', rubric: 'The rubric changed', record: 'A record changed' };
-const LEVEL = { met: 'lv-green', partial: 'lv-amber', missing: 'lv-red', unknown: 'lv-grey', not_applicable: 'lv-grey' };
+const LEVEL = { met: 'lv-green', partial: 'lv-amber', missing: 'lv-red', unknown: 'lv-grey', not_read: 'lv-grey', not_applicable: 'lv-grey' };
 
 const pts = (v) => (Math.round(v * 100) / 100).toLocaleString('en-US');
 const signed = (v) => (v > 0 ? '+' : '') + pts(v);
@@ -20,7 +20,10 @@ function tile(label, value, foot, tip) {
   return t;
 }
 
-function stateTag(state) {
+// stateTag shows a criterion's state; an unknown one out of the score is
+// not read, apart from one that had no data.
+function stateTag(x) {
+  const state = x.not_read ? 'not_read' : x.state;
   return el('span', 'tag ' + LEVEL[state], STATE_WORDS[state] || state);
 }
 
@@ -65,7 +68,7 @@ function fixes(d) {
   a.actions.forEach((x) => {
     const row = el('div', 'tr', [
       el('div', 'r-name', [el('b', '', x.part ? x.category + ': ' + x.title : x.title), el('span', 'clamp', x.action)]),
-      stateTag(x.state),
+      stateTag(x),
       el('span', 'tag', x.effort),
       el('span', 'mono r', signed(x.gain)),
       el('span', 'mono r', pts(x.what_if)),
@@ -85,7 +88,7 @@ function measures(d) {
   m.forEach((x) => {
     const row = el('div', 'tr', [
       el('div', 'r-name', [el('b', '', x.part ? x.category + ': ' + x.title : x.title), el('span', 'clamp', x.action)]),
-      stateTag(x.state),
+      stateTag(x),
       el('span', 'tag', x.effort),
       el('span', 'mono r', '+' + pctOf(x.evidence_gain || 0)),
       el('span', 'mono r', pts(x.what_if)),

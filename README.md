@@ -1754,7 +1754,12 @@ either, over the average in percent.
 
 - A criterion nothing reads (its pack, rule, saved query, or fact not in
   place yet, or no subject of it judged) is **not read**: out of both the
-  points earned and the points read. Its state is `unknown`.
+  points earned and the points read. Its state is `unknown`, with
+  `not_read: true` beside it, and every reader shows it as `not_read`
+  (the catalog, the Scores view, `trellis once`); a rubric that counts
+  what is unread shows its unknown criteria as `unknown`. An aggregate's
+  criterion is not read when its part leaves it out, or when the
+  aggregate itself excludes what is unread.
 - A criterion whose subject set is empty, such as one scoped to subjects
   a record names when none do, is **not applicable**: out of the score
   and out of the evidence. Its state is `not_applicable`.
@@ -1970,8 +1975,11 @@ assessment that leaves leaves the hub. The blueprints are in
 
 - **assessment**, keyed `<rubric>/<kind>/<key>`: `score`, `max`,
   `better`, `weakest`, `evidence`, `provisional`, `rubric_version`, `rubric_hash`,
-  `last_scored`, `change_1d`, `checks` (each criterion's `pass`, `fail`,
-  or `unknown`, which the scorecard reads), `owner`, and links to the
+  `last_scored`, `change_1d`, `checks` (each criterion by id: `pass`
+  when met, `fail` when partial or missing, `unknown` when it had no
+  data, `not_read` when its rubric leaves it out of the score, and
+  `not_applicable` when nothing is in its scope; the scorecard reads it),
+  `owner`, and links to the
   `board`, the `document`, the `scorecard`, and the `report`. Its
   `history` keeps the score for 730 days and `trend` draws it weekly over
   104 weeks; `version_history` and `version_trend` mark each new version
@@ -1984,7 +1992,8 @@ assessment that leaves leaves the hub. The blueprints are in
   assessment through `part` when the pass scored the part on its own.
 - **assessment_criterion**, keyed `<assessment>/<category>/<criterion>`
   (`<assessment>/<part>/<criterion>` for an aggregate's):
-  `state` (`not_applicable` beside the four), `points`, `max`, `lost`,
+  `state` (`met`, `partial`, `missing`, `unknown`, `not_read`, or
+  `not_applicable`, as the checks map has it), `points`, `max`, `lost`,
   `gain`, `action_kind` (`fix` or `measure`, when it is not met),
   `evidence`, `measure` and
   `unit` (none when unknown, with `reason`), `action`, `effort`, `refs`,
@@ -1994,7 +2003,12 @@ assessment that leaves leaves the hub. The blueprints are in
   the current version carries its `hash`.
 
 A rubric's scorecard filters the assessments to its rubric, and its one
-level, `Met`, has a rule per criterion that reads the criterion's check.
+level, `Met`, has a rule per criterion that reads the criterion's check:
+`fail`, `unknown`, and `not_read` hold an assessment below Met, and a
+`not_applicable` criterion is left out, so neither a criterion that does
+not apply nor one not read ever counts as passing. A catalog that reads
+`not_read` as no data needs Orrery 3.88 or later; an older one leaves it
+out, as it does `not_applicable`.
 
 ### The API
 
