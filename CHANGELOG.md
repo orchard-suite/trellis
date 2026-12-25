@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.21.1](https://github.com/orchard-suite/trellis/compare/v6.21.0...v6.21.1) (2026-12-25)
+
+### Bug Fixes
+
+* **trellis:** checks give each criterion's state ([1ad2db8](https://github.com/orchard-suite/trellis/commit/1ad2db893a374869e28c88aec71dfb12657cc42d))
+
 ## [6.21.0](https://github.com/orchard-suite/trellis/compare/v6.20.0...v6.21.0) (2026-12-24)
 
 ### Features
