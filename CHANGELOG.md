@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.22.0](https://github.com/orchard-suite/trellis/compare/v6.21.1...v6.22.0) (2026-12-28)
+
+### Features
+
+* **trellis:** flag features with no guide page ([6638a78](https://github.com/orchard-suite/trellis/commit/6638a7874d9b8addfcf1fba7b46b1ed1a6e22c67))
+
 ## [6.21.1](https://github.com/orchard-suite/trellis/compare/v6.21.0...v6.21.1) (2026-12-25)
 
 ### Bug Fixes
