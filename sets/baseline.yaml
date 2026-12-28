@@ -8,7 +8,7 @@ set: baseline
 title: Baseline
 about: What every estate's software is held to on its first day
 baseline: true
-packs: [security, build, delivery, interfaces, telemetry, catalog, alerts, access, rubrics]
+packs: [security, build, delivery, interfaces, telemetry, catalog, alerts, access, rubrics, features]
 lines:
   - id: security.baseline
     area: Security
@@ -94,3 +94,9 @@ lines:
     binds: [people]
     line: Every rubric's document carries the version of the rubric the estate is scored by.
     checked_by: [rubrics.synced]
+  - id: features.explained
+    area: Catalog
+    binding: should
+    binds: [agents, people]
+    line: Every program that builds features keeps a guide, and every feature people have has its page in it.
+    checked_by: [features.explained]

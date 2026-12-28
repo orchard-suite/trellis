@@ -145,6 +145,16 @@ func standardRecords(t *testing.T) Records {
 			rec(t, "sw_api", "partner/pay", "Pay", `{"kind":"rest","external":true}`, ""),
 		},
 		"program": {rec(t, "program", "platform", "Platform", `{"description":"The platform.","services":0,"workloads":1}`, `{"team":[{"blueprint":"team","key":"ops","title":"Operations"}]}`)},
+		"sw_domain": {
+			rec(t, "sw_domain", "platform/orders", "Orders", "", `{"program":[{"blueprint":"program","key":"platform"}]}`),
+			rec(t, "sw_domain", "github/example/app/odd", "Odd", "", ""),
+		},
+		"sw_feature": {
+			rec(t, "sw_feature", "github/example/app/list", "Order list", `{"status":"released"}`, `{"domain":[{"blueprint":"sw_domain","key":"platform/orders"}]}`),
+			rec(t, "sw_feature", "github/example/app/refunds", "Refunds", `{"status":"released"}`, `{"domain":[{"blueprint":"sw_domain","key":"platform/orders"}]}`),
+			rec(t, "sw_feature", "github/example/app/odd", "Odd", `{"status":"released"}`, `{"domain":[{"blueprint":"sw_domain","key":"github/example/app/odd"}]}`),
+		},
+		"vantage_guide_page": {rec(t, "vantage_guide_page", "shop/guide/1/list", "Order list", `{"program":"platform"}`, `{"features":[{"blueprint":"sw_feature","key":"github/example/app/list"}]}`)},
 		"plat_waiver": {
 			rec(t, "plat_waiver", "w1", "w1", `{"rule":"repo.no-ci","subject":"github/example/old","reason":"a mirror","expires_at":"2027-01-31T00:00:00Z"}`, `{"person":[{"blueprint":"person","key":"owner","title":"The owner"}]}`),
 			rec(t, "plat_waiver", "w2", "w2", `{"rule":"repo.no-ci","subject":"github/example/app","reason":"no owner","expires_at":"2027-01-31T00:00:00Z"}`, ""),
@@ -257,6 +267,18 @@ func TestTheStandardMappingsReadTheBlueprintStandard(t *testing.T) {
 	}
 	if p := fact(t, e, "program", "platform", "program"); p["team"] != "Operations" || p["workloads"] != 1.0 || p["lifecycle"] != "" {
 		t.Errorf("program: %+v", p)
+	}
+	if f := fact(t, e, "feature", "github/example/app/list", "feature"); f["guided"] != true || f["page"] != true || f["program"] != "platform" {
+		t.Errorf("a feature a page of its program's guide explains: %+v", f)
+	}
+	if f := fact(t, e, "feature", "github/example/app/refunds", "feature"); f["guided"] != true || f["page"] != false {
+		t.Errorf("a feature no page explains: %+v", f)
+	}
+	if f := fact(t, e, "feature", "github/example/app/odd", "feature"); f["guided"] != false || f["program"] != "" {
+		t.Errorf("a feature whose domain is in no program is in no guide's reach: %+v", f)
+	}
+	if g := fact(t, e, "program", "platform", "guide"); g["features"] != 2.0 || g["pages"] != 1.0 {
+		t.Errorf("what a program builds and what its guide explains: %+v", g)
 	}
 	if owners := fact(t, e, "repository", "github/example/app", "runs")["owners"].([]any); len(owners) != 1 || owners[0] != "team-app" {
 		t.Errorf("a repository's owners are its workloads': %+v", owners)

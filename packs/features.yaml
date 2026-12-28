@@ -1,0 +1,46 @@
+pack: features
+title: Features
+about: What the estate builds is explained to the people who use it
+version: 1.0.0
+family: platform
+# A feature is one thing a service lets people and agents do, as its
+# repository declares it. A guide is a program's own book: chapters that
+# teach, and a page that explains each feature. The guide's keeper sees
+# which page fell behind; this pack says which feature has none.
+tiers: [explained]
+
+scopes:
+  # A feature people have, in a program that keeps a guide: a program with
+  # no guide is one finding of its own, never one for each feature.
+  guided_feature: feature.status == "released" && feature.guided
+  # A program that says what it lets people do, and is not retired.
+  building_program: '!(program.lifecycle in ["planned", "retired"]) && guide.features > 0.0'
+
+rules:
+  - id: feature.no-guide-page
+    title: Feature has no page in its guide
+    aim: Feature has a page in its guide
+    kind: feature
+    severity: low
+    tier: explained
+    standard: read-the-catalog-first-and-keep-it-complete
+    pillar: platform/catalog
+    scope: guided_feature
+    needs: { feature.page: the catalog did not say }
+    check: feature.page
+    detail: '"the guide of " + feature.program + " has no page that explains it"'
+    fix: Write its page in the program's guide and name the feature on it, or take the feature out of the repository's list if it is gone.
+
+  - id: program.no-guide
+    title: Program has no guide
+    aim: Program has a guide
+    kind: program
+    severity: low
+    tier: explained
+    standard: read-the-catalog-first-and-keep-it-complete
+    pillar: platform/catalog
+    scope: building_program
+    needs: { guide.pages: the catalog did not say }
+    check: guide.pages > 0.0
+    detail: plural(guide.features, "feature", "features") + ", and nothing teaches a person to use them"
+    fix: Write the program's guide in its space, starting with a chapter that says what it is for.

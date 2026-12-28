@@ -1,0 +1,15 @@
+# The features pack's rules judged three times each: a feature with no page
+# in a guide that is there, one with a page, and one nothing said; and a
+# program with features and no guide, one with a guide, and one not read.
+now: 2026-11-04T12:00:00Z
+feature: &feature { status: released, program: shop, guided: true, page: true }
+program: &program { description: The shop., team: platform, services: 3, workloads: 1, lifecycle: active }
+rules:
+  feature.no-guide-page:
+    fail: { feature: { <<: *feature, page: false } }
+    pass: { feature: *feature }
+    nodata: { feature: { <<: *feature, page: null } }
+  program.no-guide:
+    fail: { program: *program, guide: { features: 12, pages: 0 } }
+    pass: { program: *program, guide: { features: 12, pages: 9 } }
+    nodata: { program: *program, guide: { features: 12, pages: null } }
