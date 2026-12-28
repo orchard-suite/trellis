@@ -166,6 +166,43 @@ mappings:
       services: double(entity.fields.?services.orValue(0.0))
       workloads: double(entity.fields.?workloads.orValue(0.0))
 
+  # Features and the guide that explains them, for the features pack. A
+  # guide's pages name the features they explain; a program with a page is
+  # one that keeps a guide. A catalog that holds no guide pages has no such
+  # list, so both facts stay unknown there and nothing is judged.
+  - kind: feature
+    blueprint: sw_feature
+    fact: feature
+    optional: true
+    join:
+      domains: { blueprint: sw_domain }
+      guides: { blueprint: vantage_guide_page, key: 'entity.fields.?program.orValue("")', many: true }
+    fields:
+      status: entity.fields.?status.orValue("released")
+      program: >-
+        size(entity.relations.?domain.orValue([])) > 0 && entity.relations.domain[0].key in joins.domains
+          && size(joins.domains[entity.relations.domain[0].key].relations.?program.orValue([])) > 0
+          ? joins.domains[entity.relations.domain[0].key].relations.program[0].key : ""
+      guided: >-
+        size(entity.relations.?domain.orValue([])) > 0 && entity.relations.domain[0].key in joins.domains
+          && joins.domains[entity.relations.domain[0].key].relations.?program.orValue([]).exists(p, p.key in joins.guides)
+      page: >-
+        joins.guides.exists(k, joins.guides[k].exists(p, p.relations.?features.orValue([]).exists(f, f.key == entity.key)))
+  - kind: program
+    blueprint: program
+    fact: guide
+    optional: true
+    join:
+      domains: { blueprint: sw_domain, key: 'size(entity.relations.?program.orValue([])) > 0 ? entity.relations.program[0].key : ""', many: true }
+      features: { blueprint: sw_feature, key: 'size(entity.relations.?domain.orValue([])) > 0 ? entity.relations.domain[0].key : ""', many: true }
+      guides: { blueprint: vantage_guide_page, key: 'entity.fields.?program.orValue("")', many: true }
+    fields:
+      features: >-
+        entity.key in joins.domains
+          ? double(size(joins.domains[entity.key].map(d, d.key in joins.features ? joins.features[d.key] : []).flatten()))
+          : 0.0
+      pages: 'entity.key in joins.guides ? double(size(joins.guides[entity.key])) : 0.0'
+
   # Access grants, for the access pack's hygiene tier: one Entra app
   # assignment each, with the role it gives and who holds it. holder is
   # active, disabled, or gone: a user or group the directory lists no
