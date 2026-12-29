@@ -114,7 +114,7 @@ func readParts(r *Rubric, idx *index) []Reading {
 		}
 		if p.off != "" {
 			for range p.of.Criteria() {
-				out = append(out, Reading{Reason: p.off})
+				out = append(out, Reading{Reason: p.off, Needs: NeedsPart})
 			}
 			continue
 		}

@@ -378,6 +378,11 @@ func TestDiffSaysWhy(t *testing.T) {
 		if m.Cause != ByEvidence || m.To.State != Unknown || m.Change != -20 || !strings.Contains(m.Why, "could not be read") {
 			t.Fatalf("%+v", m)
 		}
+		for _, c := range Scored(r, pass(t, now, healthy, nil)).Criteria {
+			if c.State == Unknown && c.Reading.Needs == "" {
+				t.Fatalf("%s is unknown and says nothing of what it needs: %q", c.ID, c.Reading.Reason)
+			}
+		}
 		unread := []repo{{key: "acme/api", files: []string{"AGENTS.md", "README.md"}}, {key: "acme/web"}}
 		d = Compare(&prev, Scored(r, pass(t, now, unread, n(0))))
 		if m := moved(t, d, "agents-md"); m.Cause != ByEvidence || len(m.Unread) != 1 || m.Unread[0].Key != "acme/web" || m.Why != "1 could not be judged" {

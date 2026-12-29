@@ -30,6 +30,21 @@ type Thing struct {
 
 func (t Thing) String() string { return t.Kind + " " + t.Key }
 
+// Needs is what an unknown measure waits for, so a reader says it
+// without parsing the reason.
+type Needs string
+
+const (
+	// NeedsCheck: no rule, pack, scope, tier, or set the board judges
+	// with reads it; a check must be written or turned on.
+	NeedsCheck Needs = "check"
+	// NeedsSource: what it reads was not read; a source must read it.
+	NeedsSource Needs = "source"
+	// NeedsPart: an aggregate's part that the rubrics in force do not
+	// score.
+	NeedsPart Needs = "part"
+)
+
 // Reading is one criterion's measure, before the bands: the counts behind
 // a share, or the number a query gave, and what holds it back.
 type Reading struct {
@@ -44,8 +59,10 @@ type Reading struct {
 	// Failing and Unread are what fail, and what could not be judged.
 	Failing []Thing `json:"failing,omitempty"`
 	Unread  []Thing `json:"unread,omitempty"`
-	// Reason says why the measure is unknown.
+	// Reason says why the measure is unknown, and Needs what would read
+	// it.
 	Reason string `json:"reason,omitempty"`
+	Needs  Needs  `json:"needs,omitempty"`
 	// Rules are the rules the measure reads, and Findings their open
 	// findings this pass. A subjects measure reads every rule of its kind,
 	// so it names only those that hold a subject it covers back, and
@@ -132,8 +149,8 @@ func newIndex(in Input) *index {
 	return idx
 }
 
-func unknown(why string, a ...any) Reading {
-	return Reading{Reason: fmt.Sprintf(why, a...)}
+func unknown(needs Needs, why string, a ...any) Reading {
+	return Reading{Reason: fmt.Sprintf(why, a...), Needs: needs}
 }
 
 func (idx *index) read(m Measure) Reading {
@@ -151,7 +168,7 @@ func (idx *index) read(m Measure) Reading {
 	case m.Value != nil:
 		return idx.value(m.Value)
 	}
-	return unknown("the measure names nothing to read")
+	return unknown(NeedsCheck, "the measure names nothing to read")
 }
 
 // share settles a reading's counts into its value: what passes over all it
@@ -176,7 +193,7 @@ func settle(r Reading, nothing string) Reading {
 		r.Empty = true
 		r.Weights, r.Weighed = nil, nil
 	case r.Pass+r.Fail == 0:
-		r.Reason = fmt.Sprintf("no source could judge any of the %d it covers", all)
+		r.Reason, r.Needs = fmt.Sprintf("no source could judge any of the %d it covers", all), NeedsSource
 	case r.Weights != nil:
 		r.Known = true
 		w := r.Weights
@@ -323,13 +340,13 @@ func less(a, b Thing) bool {
 func (idx *index) rules(m *RulesMeasure) Reading {
 	set := idx.in.Set
 	if set == nil {
-		return unknown("the pass judged with no packs")
+		return unknown(NeedsCheck, "the pass judged with no packs")
 	}
 	var p *pack.Pack
 	if m.Pack != "" {
 		var ok bool
 		if p, ok = set.Pack(m.Pack); !ok {
-			return unknown("the board does not judge with the %s pack", m.Pack)
+			return unknown(NeedsCheck, "the board does not judge with the %s pack", m.Pack)
 		}
 	}
 	kinds := map[string]bool{}
@@ -337,12 +354,12 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 		r, ok := set.Rule(id)
 		switch {
 		case p != nil && (!ok || r.Pack != m.Pack):
-			return unknown("the %s pack the board judges with has no rule %s", m.Pack, id)
+			return unknown(NeedsCheck, "the %s pack the board judges with has no rule %s", m.Pack, id)
 		case !ok:
-			return unknown("no pack the board judges with has rule %s", id)
+			return unknown(NeedsCheck, "no pack the board judges with has rule %s", id)
 		}
 		if r.PhaseAt(idx.in.At) != pack.Counted || !r.RunsIn(pack.Board) {
-			return unknown("rule %s does not count on the board yet", id)
+			return unknown(NeedsCheck, "rule %s does not count on the board yet", id)
 		}
 		kinds[r.Kind] = true
 	}
@@ -350,16 +367,16 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 	switch {
 	case m.Scope != "":
 		if !p.HasScope(m.Scope) {
-			return unknown("the %s pack has no scope %s", m.Pack, m.Scope)
+			return unknown(NeedsCheck, "the %s pack has no scope %s", m.Pack, m.Scope)
 		}
 		inScope = idx.scope(p, m.Scope)
 	case m.In != nil:
 		sp, ok := set.Pack(m.In.Pack)
 		if !ok {
-			return unknown("the board does not judge with the %s pack", m.In.Pack)
+			return unknown(NeedsCheck, "the board does not judge with the %s pack", m.In.Pack)
 		}
 		if !sp.HasScope(m.In.Scope) {
-			return unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+			return unknown(NeedsCheck, "the %s pack has no scope %s", m.In.Pack, m.In.Scope)
 		}
 		inScope = idx.scope(sp, m.In.Scope)
 	}
@@ -424,7 +441,7 @@ func (idx *index) rules(m *RulesMeasure) Reading {
 func (idx *index) kind(m *SubjectsMeasure) Reading {
 	set := idx.in.Set
 	if set == nil {
-		return unknown("the pass judged with no packs")
+		return unknown(NeedsCheck, "the pass judged with no packs")
 	}
 	counted := map[string]bool{}
 	for _, r := range set.Rules() {
@@ -433,17 +450,17 @@ func (idx *index) kind(m *SubjectsMeasure) Reading {
 		}
 	}
 	if len(counted) == 0 {
-		return unknown("no counted rule of any pack the board judges with judges %s subjects", m.Kind)
+		return unknown(NeedsCheck, "no counted rule of any pack the board judges with judges %s subjects", m.Kind)
 	}
 	var inScope func(kind, key string) (bool, error)
 	where := ""
 	if m.In != nil {
 		p, ok := set.Pack(m.In.Pack)
 		if !ok {
-			return unknown("the board does not judge with the %s pack", m.In.Pack)
+			return unknown(NeedsCheck, "the board does not judge with the %s pack", m.In.Pack)
 		}
 		if !p.HasScope(m.In.Scope) {
-			return unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+			return unknown(NeedsCheck, "the %s pack has no scope %s", m.In.Pack, m.In.Scope)
 		}
 		inScope = idx.scope(p, m.In.Scope)
 		where = fmt.Sprintf(" in the %s pack's %s scope", m.In.Pack, m.In.Scope)
@@ -533,21 +550,21 @@ func (idx *index) scope(p *pack.Pack, name string) func(kind, key string) (bool,
 func (idx *index) value(m *ValueMeasure) Reading {
 	e := idx.in.Estate
 	if e == nil {
-		return unknown("the pass kept no estate")
+		return unknown(NeedsSource, "the pass kept no estate")
 	}
 	subjects := e.Of(m.Kind)
 	var inScope func(kind, key string) (bool, error)
 	where := ""
 	if m.In != nil {
 		if idx.in.Set == nil {
-			return unknown("the pass judged with no packs")
+			return unknown(NeedsCheck, "the pass judged with no packs")
 		}
 		p, ok := idx.in.Set.Pack(m.In.Pack)
 		if !ok {
-			return unknown("the board does not judge with the %s pack", m.In.Pack)
+			return unknown(NeedsCheck, "the board does not judge with the %s pack", m.In.Pack)
 		}
 		if !p.HasScope(m.In.Scope) {
-			return unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+			return unknown(NeedsCheck, "the %s pack has no scope %s", m.In.Pack, m.In.Scope)
 		}
 		inScope = idx.scope(p, m.In.Scope)
 		where = fmt.Sprintf(" in the %s pack's %s scope", m.In.Pack, m.In.Scope)
@@ -560,7 +577,7 @@ func (idx *index) value(m *ValueMeasure) Reading {
 		}
 	}
 	if len(subjects) > 0 && !read {
-		return unknown("no source writes %s on %s subjects", m.Fact, m.Kind)
+		return unknown(NeedsSource, "no source writes %s on %s subjects", m.Fact, m.Kind)
 	}
 	out := Reading{Weights: &Weights{}}
 	g := idx.weigher(m.Weight)
@@ -621,22 +638,22 @@ func (idx *index) when(r *Rubric) *Reading {
 	var inScope func(kind, key string) (bool, error)
 	if m.In != nil {
 		if idx.in.Set == nil {
-			rd := unknown("the pass judged with no packs")
+			rd := unknown(NeedsCheck, "the pass judged with no packs")
 			return &rd
 		}
 		p, ok := idx.in.Set.Pack(m.In.Pack)
 		if !ok {
-			rd := unknown("the board does not judge with the %s pack", m.In.Pack)
+			rd := unknown(NeedsCheck, "the board does not judge with the %s pack", m.In.Pack)
 			return &rd
 		}
 		if !p.HasScope(m.In.Scope) {
-			rd := unknown("the %s pack has no scope %s", m.In.Pack, m.In.Scope)
+			rd := unknown(NeedsCheck, "the %s pack has no scope %s", m.In.Pack, m.In.Scope)
 			return &rd
 		}
 		inScope = idx.scope(p, m.In.Scope)
 	}
 	if idx.in.Estate == nil {
-		rd := unknown("the pass kept no estate")
+		rd := unknown(NeedsSource, "the pass kept no estate")
 		return &rd
 	}
 	n := 0
@@ -644,7 +661,7 @@ func (idx *index) when(r *Rubric) *Reading {
 		if inScope != nil {
 			in, err := inScope(s.Kind, s.Key)
 			if err != nil {
-				rd := unknown("%s %s could not be held to the scope: %v", s.Kind, s.Key, err)
+				rd := unknown(NeedsCheck, "%s %s could not be held to the scope: %v", s.Kind, s.Key, err)
 				return &rd
 			}
 			if !in {
@@ -659,11 +676,11 @@ func (idx *index) when(r *Rubric) *Reading {
 func (idx *index) tier(m *TierMeasure) Reading {
 	set := idx.in.Set
 	if set == nil {
-		return unknown("the pass judged with no packs")
+		return unknown(NeedsCheck, "the pass judged with no packs")
 	}
 	p, ok := set.Pack(m.Pack)
 	if !ok {
-		return unknown("the board does not judge with the %s pack", m.Pack)
+		return unknown(NeedsCheck, "the board does not judge with the %s pack", m.Pack)
 	}
 	want := -1
 	for i, t := range p.Tiers {
@@ -672,7 +689,7 @@ func (idx *index) tier(m *TierMeasure) Reading {
 		}
 	}
 	if want < 0 {
-		return unknown("the %s pack has no tier %s", m.Pack, m.AtLeast)
+		return unknown(NeedsCheck, "the %s pack has no tier %s", m.Pack, m.AtLeast)
 	}
 	rank := map[string]int{}
 	for i, t := range p.Tiers {
@@ -718,14 +735,14 @@ func (idx *index) tier(m *TierMeasure) Reading {
 func (idx *index) coverage(m *CoverageMeasure) Reading {
 	set := idx.in.Set
 	if set == nil {
-		return unknown("the pass judged with no packs")
+		return unknown(NeedsCheck, "the pass judged with no packs")
 	}
 	lines, ok := set.Standard[m.Lines]
 	if !ok {
 		if m.Lines == pack.Edition {
-			return unknown("the board reads no edition of a standard")
+			return unknown(NeedsCheck, "the board reads no edition of a standard")
 		}
-		return unknown("there is no built-in set %s", m.Lines)
+		return unknown(NeedsCheck, "there is no built-in set %s", m.Lines)
 	}
 	covered := func(l pack.StandardLine) bool {
 		for _, entry := range l.CheckedBy {
@@ -781,18 +798,18 @@ func (idx *index) coverage(m *CoverageMeasure) Reading {
 func (idx *index) query(m *QueryMeasure) Reading {
 	e := idx.in.Estate
 	if e == nil {
-		return unknown("the pass kept no estate")
+		return unknown(NeedsSource, "the pass kept no estate")
 	}
 	s, ok := e.Find(QueryKind, m.ID)
 	if !ok {
-		return unknown("no source reads the catalog's saved query %s", m.ID)
+		return unknown(NeedsSource, "no source reads the catalog's saved query %s", m.ID)
 	}
 	if miss, ok := s.Missed[QueryFact]; ok {
-		return unknown("saved query %s was not read: %s", m.ID, miss.Reason)
+		return unknown(NeedsSource, "saved query %s was not read: %s", m.ID, miss.Reason)
 	}
 	f, ok := s.Facts[QueryFact]
 	if !ok {
-		return unknown("saved query %s was not read", m.ID)
+		return unknown(NeedsSource, "saved query %s was not read", m.ID)
 	}
 	ans, _ := f.Value.(map[string]any)
 	var v any
@@ -803,7 +820,7 @@ func (idx *index) query(m *QueryMeasure) Reading {
 	}
 	n, ok := number(v)
 	if !ok {
-		return unknown("saved query %s gave no number for %s", m.ID, m.Value)
+		return unknown(NeedsSource, "saved query %s gave no number for %s", m.ID, m.Value)
 	}
 	return Reading{Known: true, Value: round(n)}
 }
