@@ -317,6 +317,45 @@ func TestReplayGivesTheSameBytes(t *testing.T) {
 	}
 }
 
+// TestWhyIsPlain holds each move's words to what moved: no count of none,
+// and a gain beside more subjects failing said by the share that passes.
+func TestWhyIsPlain(t *testing.T) {
+	share := func(v float64, pass, fail int, failing ...string) CriterionScore {
+		r := Reading{Known: true, Value: v, Pass: pass, Fail: fail}
+		for _, k := range failing {
+			r.Failing = append(r.Failing, Thing{Kind: "repository", Key: k})
+		}
+		return CriterionScore{ID: "c", State: Partial, Measure: &v, Unit: "%", Points: v / 10, Reading: r}
+	}
+	for _, tc := range []struct {
+		name     string
+		was, now CriterionScore
+		want     string
+	}{
+		{"a gain beside more failing", share(50, 1, 1, "acme/a"), share(80, 8, 2, "acme/a", "acme/b"), "1 now fail; the share that passes went from 50% to 80%"},
+		{"a loss beside fewer failing", share(80, 8, 2, "acme/a", "acme/b"), share(50, 1, 1, "acme/a"), "1 no longer fail; the share that passes went from 80% to 50%"},
+		{"both ways", share(50, 1, 1, "acme/a"), share(50, 1, 1, "acme/b"), "1 now fail and 1 no longer fail"},
+		{"only the measure", share(50, 5, 5), share(62.5, 5, 3), "the share that passes went from 50% to 62.5%"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ok := move(tc.was, tc.now, Higher, false, 1)
+			if !ok || m.Why != tc.want {
+				t.Fatalf("why %q, want %q", m.Why, tc.want)
+			}
+		})
+	}
+	unread := func(keys ...string) CriterionScore {
+		c := share(50, 1, 1)
+		for _, k := range keys {
+			c.Reading.Unread = append(c.Reading.Unread, Thing{Kind: "repository", Key: k})
+		}
+		return c
+	}
+	if m, _ := move(unread("acme/a", "acme/b"), unread(), Higher, false, 1); m.Why != "2 could be judged again" {
+		t.Fatalf("why %q", m.Why)
+	}
+}
+
 func TestDiffSaysWhy(t *testing.T) {
 	r := mustRubric(t, platformRubric)
 	yesterday := now.AddDate(0, 0, -1)
@@ -326,7 +365,7 @@ func TestDiffSaysWhy(t *testing.T) {
 		repos := append([]repo{{key: "acme/docs", files: []string{"README.md"}}}, healthy...)
 		d := Compare(&prev, Scored(r, pass(t, now, repos, n(0))))
 		m := moved(t, d, "agents-md")
-		if m.Cause != ByEstate || len(m.Worse) != 1 || m.Worse[0].Key != "acme/docs" || m.Change != -15 {
+		if m.Cause != ByEstate || len(m.Worse) != 1 || m.Worse[0].Key != "acme/docs" || m.Change != -15 || m.Why != "1 now fail" {
 			t.Fatalf("%+v", m)
 		}
 		if d.From != "2026-12-01" || d.To != "2026-12-02" || d.Change != -45 {
@@ -341,7 +380,7 @@ func TestDiffSaysWhy(t *testing.T) {
 		}
 		unread := []repo{{key: "acme/api", files: []string{"AGENTS.md", "README.md"}}, {key: "acme/web"}}
 		d = Compare(&prev, Scored(r, pass(t, now, unread, n(0))))
-		if m := moved(t, d, "agents-md"); m.Cause != ByEvidence || len(m.Unread) != 1 || m.Unread[0].Key != "acme/web" {
+		if m := moved(t, d, "agents-md"); m.Cause != ByEvidence || len(m.Unread) != 1 || m.Unread[0].Key != "acme/web" || m.Why != "1 could not be judged" {
 			t.Fatalf("%+v", m)
 		}
 	})
