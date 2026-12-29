@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.23.0](https://github.com/orchard-suite/trellis/compare/v6.22.1...v6.23.0) (2026-12-29)
+
+### Features
+
+* **trellis:** say what an unknown measure needs ([05ac35c](https://github.com/orchard-suite/trellis/commit/05ac35ce3b207eaf8fc281a3988bb0839de82168))
+
 ## [6.22.1](https://github.com/orchard-suite/trellis/compare/v6.22.0...v6.22.1) (2026-12-29)
 
 ### Bug Fixes
