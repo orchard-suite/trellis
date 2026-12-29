@@ -166,7 +166,7 @@ func ReadFixtures(fsys fs.FS, dir string) (map[string]*Fixtures, error) {
 // same settling a pass uses; the unread case is a measure nothing reads.
 func (s Sample) reading(c *Criterion, name string) (Reading, error) {
 	if name == caseUnread {
-		return unknown("the case reads nothing"), nil
+		return unknown(NeedsSource, "the case reads nothing"), nil
 	}
 	if s.Value != nil && len(s.Subjects) == 0 {
 		return Reading{Known: true, Value: round(*s.Value)}, nil
@@ -252,7 +252,7 @@ func (s Sample) reading(c *Criterion, name string) (Reading, error) {
 	if out.Empty && !c.canBeEmpty() {
 		// A query, or a coverage of named lines, never covers nothing:
 		// an empty case is one nothing gave a number for.
-		return unknown("the case gives no number"), nil
+		return unknown(NeedsSource, "the case gives no number"), nil
 	}
 	return out, nil
 }

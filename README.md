@@ -2034,7 +2034,11 @@ only:
 | `GET /v1/rubrics/{id}/history?days=` | `{since, days, scores}`, from 1 to 731 days |
 
 A rubric the board does not score is `404`; a history it cannot read is
-`503`. The shapes:
+`503`. A criterion's `reading` says, when it is unknown, why (`reason`)
+and what would read it (`needs`): `check` when no rule, pack, scope,
+tier, or set the board judges with reads it, `source` when what it reads
+was not read, and `part` for an aggregate's part the rubrics in force do
+not score. The shapes:
 
 ```json
 {
