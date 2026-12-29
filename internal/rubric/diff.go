@@ -1,6 +1,11 @@
 package rubric
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
 
 // Cause is why a criterion moved.
 type Cause string
@@ -182,19 +187,64 @@ func move(was, now CriterionScore, b Better, versioned bool, version int) (Move,
 	case now.State == NotApplicable:
 		m.Cause, m.Why = ByEstate, "no subject is in its scope now"
 	case len(m.Worse)+len(m.Better) > 0:
-		m.Cause, m.Why = ByEstate, fmt.Sprintf("%d now fail and %d no longer do", len(m.Worse), len(m.Better))
+		m.Cause, m.Why = ByEstate, said(counted(len(m.Worse), "now fail"), counted(len(m.Better), "no longer fail"))
+		// Counts that point against the change, such as more subjects
+		// failing beside a gain, are explained by the share that passes.
+		if (m.Change > 0 && len(m.Better) == 0) || (m.Change < 0 && len(m.Worse) == 0) {
+			if w := movedWords(was, now); w != "" {
+				m.Why += "; " + w
+			}
+		}
 		if len(m.Reweighed) > 0 {
 			m.Why += fmt.Sprintf("; %d were weighed anew", len(m.Reweighed))
 		}
 	case len(m.Reweighed) > 0:
 		m.Cause, m.Why = ByRecord, fmt.Sprintf("%d were weighed anew: the field the share weighs by was recorded or changed", len(m.Reweighed))
 	case len(m.Unread)+len(m.Read) > 0:
-		m.Cause, m.Why = ByEvidence, fmt.Sprintf("%d could not be judged and %d could again", len(m.Unread), len(m.Read))
+		m.Cause, m.Why = ByEvidence, said(counted(len(m.Unread), "could not be judged"), counted(len(m.Read), "could be judged again"))
 	default:
 		m.Cause, m.Why = ByEstate, "what it measures changed"
+		if w := movedWords(was, now); w != "" {
+			m.Why = w
+		}
 	}
 	return m, true
 }
+
+// counted says how many did what, and nothing for none.
+func counted(n int, did string) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d %s", n, did)
+}
+
+// said joins what was said, leaving out what was not.
+func said(parts ...string) string {
+	kept := parts[:0:0]
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, " and ")
+}
+
+// movedWords say how the measure moved, from and to: the share that
+// passes for a share, the measure for a number, and nothing when it did
+// not move or either side is unknown.
+func movedWords(was, now CriterionScore) string {
+	if was.Measure == nil || now.Measure == nil || sameMeasure(was.Measure, now.Measure) {
+		return ""
+	}
+	if now.Unit == "%" {
+		return fmt.Sprintf("the share that passes went from %s%% to %s%%", figure(*was.Measure), figure(*now.Measure))
+	}
+	return fmt.Sprintf("its measure went from %s to %s%s", figure(*was.Measure), figure(*now.Measure), now.Unit)
+}
+
+// figure says a number to two places at most: 80, 82.5.
+func figure(v float64) string { return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) }
 
 // reweighed are the subjects weighed on both days whose weight moved.
 func reweighed(was, now []Weighed) []Thing {

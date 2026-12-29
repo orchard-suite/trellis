@@ -1899,10 +1899,14 @@ Each move in the diff names its cause:
 
 - `estate`: what the measure covers changed, such as a subject that now
   fails, or one that no longer does. The move lists them, `worse` and
-  `better`.
+  `better`. Its `why` names only what happened (`2 now fail`, `1 no
+  longer fail`), and says how the measure moved, from and to, where the
+  counts alone point the other way from the change (`1 now fail; the
+  share that passes went from 50% to 80%`) or where nothing was named.
 - `evidence`: only what could be read changed. A source went unknown or
   came back, or subjects could not be judged (`unread`) or could again
-  (`read`). A criterion read where it was not the day before, the first
+  (`read`), said as `53 could not be judged` or `17 could be judged
+  again`. A criterion read where it was not the day before, the first
   reading included, is always `evidence`, never `estate`.
 - `record`: only the weights of its subjects moved, because the field a
   share weighs by, such as a subject's tier, was recorded or changed. The
@@ -2058,7 +2062,7 @@ A rubric the board does not score is `404`; a history it cannot read is
       "criterion": "self-describing", "category": "delivery", "title": "Apps describe themselves",
       "cause": "estate", "from": { "state": "met", "measure": 92, "points": 20 },
       "to": { "state": "partial", "measure": 80, "points": 10 }, "change": -10,
-      "worse": [{ "kind": "repository", "key": "acme/api" }], "why": "1 now fail and 0 no longer do"
+      "worse": [{ "kind": "repository", "key": "acme/api" }], "why": "1 now fail"
     }]
   },
   "actions": {
