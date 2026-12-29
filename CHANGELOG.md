@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.22.1](https://github.com/orchard-suite/trellis/compare/v6.22.0...v6.22.1) (2026-12-29)
+
+### Bug Fixes
+
+* **trellis:** say each rubric move plainly ([b1a5d4a](https://github.com/orchard-suite/trellis/commit/b1a5d4ab36a41d1514176a765b37e8181678193a))
+
 ## [6.22.0](https://github.com/orchard-suite/trellis/compare/v6.21.1...v6.22.0) (2026-12-28)
 
 ### Features
