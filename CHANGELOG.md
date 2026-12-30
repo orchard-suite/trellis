@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.23.1](https://github.com/orchard-suite/trellis/compare/v6.23.0...v6.23.1) (2026-12-30)
+
+### Bug Fixes
+
+* **trellis:** publish the command line for linux ([ab4b910](https://github.com/orchard-suite/trellis/commit/ab4b910e812323811b8378f5ea510a566dbc68a7))
+
 ## [6.23.0](https://github.com/orchard-suite/trellis/compare/v6.22.1...v6.23.0) (2026-12-29)
 
 ### Features
