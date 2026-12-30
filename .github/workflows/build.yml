@@ -5,7 +5,8 @@ name: Build
 # tag again.
 # It publishes ghcr.io/orchard-suite/trellis:<version>, signed, with an SBOM, so
 # trellis passes its own image.unsigned and image.no-sbom rules. Beside it,
-# the binary a person runs on a Mac, as one signed OCI artifact,
+# the binary a person runs on a Mac, and a check runs on Linux where no
+# container starts, as one signed OCI artifact,
 # ghcr.io/orchard-suite/trellis:cli-<version>.
 
 on:
@@ -53,7 +54,7 @@ jobs:
           image: ghcr.io/orchard-suite/trellis
           name: trellis
           package: ./cmd/trellis
-          targets: darwin/arm64
+          targets: darwin/arm64 linux/amd64
           version-var: main.version
           prefix: cli-
           artifact-type: application/vnd.orchard-suite.trellis-cli.v1
