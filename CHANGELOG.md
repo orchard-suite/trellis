@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.25.0](https://github.com/orchard-suite/trellis/compare/v6.24.2...v6.25.0) (2026-12-31)
+
+### Features
+
+* **trellis:** shut every port by default ([e09bfd7](https://github.com/orchard-suite/trellis/commit/e09bfd7acbcc86888cbfd99362855a50050485c2))
+
 ## [6.24.2](https://github.com/orchard-suite/trellis/compare/v6.24.1...v6.24.2) (2026-12-31)
 
 ### Bug Fixes
