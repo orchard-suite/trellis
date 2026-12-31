@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.23.2](https://github.com/orchard-suite/trellis/compare/v6.23.1...v6.23.2) (2026-12-31)
+
+### Bug Fixes
+
+* **trellis:** count a page's lines in one font ([ec40cd9](https://github.com/orchard-suite/trellis/commit/ec40cd9facf0b975f718d23c7d4987e0539a1d41))
+
 ## [6.23.1](https://github.com/orchard-suite/trellis/compare/v6.23.0...v6.23.1) (2026-12-30)
 
 ### Bug Fixes
