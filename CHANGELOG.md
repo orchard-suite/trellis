@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.24.0](https://github.com/orchard-suite/trellis/compare/v6.23.2...v6.24.0) (2026-12-31)
+
+### Features
+
+* **trellis:** put each page's data at its top ([c64f7f9](https://github.com/orchard-suite/trellis/commit/c64f7f9db0dba9a3627dbcd4c6fe08522a1feed7))
+
 ## [6.23.2](https://github.com/orchard-suite/trellis/compare/v6.23.1...v6.23.2) (2026-12-31)
 
 ### Bug Fixes
