@@ -2,7 +2,7 @@
 import { el, button, icon, num, plural, levelChip, sevChip, mono, empty, pillarWord, due, carried, stateTag, date,
   KINDS, KIND_WORDS, KIND_ONE, PACK_WORDS, SEVERITIES, SEV_WORDS, LEVELS, LEVEL_WORDS, STATES, STATE_WORDS, STATE_ABOUT,
   ownerWord, ownerKey, ownerOf, statusOf } from './ui.js';
-import { head, seg, packSeg } from './views.js';
+import { explained, seg, packSeg } from './views.js';
 
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 const LEVEL_RANK = { red: 0, amber: 1, draft: 2, grey: 3, green: 4 };
@@ -39,6 +39,21 @@ function switchBox(label, on, flip) {
   return wv;
 }
 
+/** Whether a phone's filters are open, so picking one leaves the rest at hand. */
+let filtering = false;
+
+/** On a phone, the filters that do not fit a line open from one button. */
+function filterMenu(kids, on) {
+  const menu = el('div', 'filters', kids);
+  menu.popover = 'auto';
+  menu.id = 'filters';
+  menu.addEventListener('beforetoggle', (e) => { filtering = e.newState === 'open'; });
+  if (filtering) queueMicrotask(() => { if (menu.isConnected) menu.showPopover(); });
+  const open = button('field filter-btn', [icon('filter', 15), 'Filter', on ? el('span', 'c', num(on)) : null], null, on ? 'Filter, ' + num(on) + ' on' : 'Filter');
+  open.setAttribute('popovertarget', 'filters');
+  return [open, menu];
+}
+
 export function findingsView(ctx) {
   const s = ctx.state;
   const q = s.q.toLowerCase();
@@ -63,15 +78,18 @@ export function findingsView(ctx) {
 
   const rows = inS.filter((f) => inPack(f) && inSev(f));
   const overdue = rows.filter((f) => f.overdue).length;
-  const sub = plural(rows.length, (state === 'all' ? '' : STATE_WORDS[state].toLowerCase() + ' ') + 'finding', (state === 'all' ? '' : STATE_WORDS[state].toLowerCase() + ' ') + 'findings') + (overdue && !s.overdue ? ', ' + num(overdue) + ' overdue' : '');
-  const out = [head('Findings', sub, [packSeg(ctx, (p) => inS.filter((f) => f.pack === p && inSev(f)).length)])];
+  const sub = (state === 'all' ? plural(rows.length, 'finding', 'findings') : num(rows.length) + ' ' + STATE_WORDS[state].toLowerCase()) + (overdue && !s.overdue ? ', ' + num(overdue) + ' overdue' : '');
+  const packs = packSeg(ctx, (p) => inS.filter((f) => f.pack === p && inSev(f)).length);
+  const ownerSel = ownerSelect(ctx, owners, (o) => scoped.filter((f) => inState(f) && f.owner === o).length);
+  const title = [el('h1', '', 'Findings'), el('span', 'sum', sub)];
+  const out = [el('header', 'page-head', ctx.narrow ? [...title, el('div', 'tools', filterMenu([packs, kindSel, ownerSel, late], [s.pack, s.kind, s.owner, s.overdue].filter(Boolean).length))] : [...title, stateSeg, el('div', 'tools', packs)])];
 
   const chips = [];
   if (s.rule) chips.push(filterChip('Rule: ' + ((ctx.rules.get(s.rule) || {}).title || s.rule), () => ctx.go({ rule: '' })));
   if (s.pillar) chips.push(filterChip('Pillar: ' + pillarWord(s.pillar), () => ctx.go({ pillar: '' })));
   if (s.q) chips.push(filterChip('Matching "' + s.q + '"', () => ctx.go({ q: '' })));
-  out.push(el('div', 'toolbar', [stateSeg, late]));
-  out.push(el('div', 'toolbar', [seg(sevChoices, s.severity, (v) => { ctx.go({ severity: v }); ctx.event('filter.set', { severity: v || 'all' }); }, 'Severity'), kindSel, ownerSelect(ctx, owners, (o) => scoped.filter((f) => inState(f) && f.owner === o).length), chips.length ? el('div', 'fchips', chips) : null]));
+  if (ctx.narrow) out.push(el('div', 'toolbar', stateSeg));
+  out.push(el('div', 'toolbar', [seg(sevChoices, s.severity, (v) => { ctx.go({ severity: v }); ctx.event('filter.set', { severity: v || 'all' }); }, 'Severity'), ...(ctx.narrow ? [] : [kindSel, ownerSel, late]), chips.length ? el('div', 'fchips', chips) : null]));
 
   const groups = new Map();
   rows.forEach((f) => {
@@ -146,7 +164,8 @@ export function subjectsView(ctx) {
 
   const chips = [];
   if (s.q) chips.push(filterChip('Matching "' + s.q + '"', () => ctx.go({ q: '' })));
-  const out = [head('Subjects', 'Everything the board checks, worst first.'), el('div', 'toolbar', [kindSeg]), el('div', 'toolbar', [levelSeg, ownerSelect(ctx, owners), chips.length ? el('div', 'fchips', chips) : null])];
+  const ownerSel = ownerSelect(ctx, owners);
+  const out = [explained('Subjects', 'Everything the board checks, worst first.', ctx.narrow ? filterMenu([ownerSel], s.owner ? 1 : 0) : [kindSeg]), ctx.narrow ? el('div', 'toolbar', kindSeg) : null, el('div', 'toolbar', [levelSeg, ctx.narrow ? null : ownerSel, chips.length ? el('div', 'fchips', chips) : null])];
   if (!rows.length) {
     out.push(empty('Nothing matches', 'Clear a filter to see more.'));
     return out;

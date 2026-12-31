@@ -26,7 +26,11 @@ let faro = null;
 const startedAt = performance.now();
 let readyReported = false;
 
+const NARROW = window.matchMedia('(max-width: 860px)');
+
 const ctx = {
+  /** The page is a phone's width, so its filters fold behind one button. */
+  get narrow() { return NARROW.matches; },
   board: null,
   data: null,
   scores: null,
@@ -227,6 +231,7 @@ function wire() {
     try { await fetch('/v1/refresh', { method: 'POST', credentials: 'same-origin' }); } catch (e) { /* the next load says */ }
     setTimeout(async () => { await load(); refresh.disabled = false; refresh.classList.remove('busy'); }, 8000);
   });
+  NARROW.addEventListener('change', draw);
   window.addEventListener('popstate', () => { ctx.state = read(); draw(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   setInterval(() => { if (!document.hidden && !ctx.state.open) load(); }, 60000);
