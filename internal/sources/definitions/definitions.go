@@ -37,7 +37,9 @@ type Provider struct {
 	githubAPI   string
 	token       string
 	concurrency int
-	http        *http.Client
+	// http reads the forge the settings name, and links reads whatever
+	// address a catalog entry links to.
+	http, links *http.Client
 	log         *slog.Logger
 }
 
@@ -58,7 +60,7 @@ func New(cfg Config, log *slog.Logger) *Provider {
 	if cfg.Concurrency <= 0 {
 		cfg.Concurrency = 4
 	}
-	return &Provider{githubAPI: strings.TrimRight(cfg.GitHubAPI, "/"), token: cfg.GitHubToken, concurrency: cfg.Concurrency, http: obs.Client(30 * time.Second), log: log}
+	return &Provider{githubAPI: strings.TrimRight(cfg.GitHubAPI, "/"), token: cfg.GitHubToken, concurrency: cfg.Concurrency, http: obs.Client(30 * time.Second), links: obs.LinkClient(30 * time.Second), log: log}
 }
 
 func init() {
@@ -205,6 +207,7 @@ func language(data []byte) string {
 var blob = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$`)
 
 func (p *Provider) fetch(ctx context.Context, link string) ([]byte, error) {
+	client := p.links
 	target, accept, auth := link, "application/json, application/yaml;q=0.9, */*;q=0.5", false
 	if m := blob.FindStringSubmatch(link); m != nil {
 		segs := strings.Split(m[4], "/")
@@ -212,7 +215,7 @@ func (p *Provider) fetch(ctx context.Context, link string) ([]byte, error) {
 			segs[i] = url.PathEscape(s)
 		}
 		target = fmt.Sprintf("%s/repos/%s/%s/contents/%s?ref=%s", p.githubAPI, url.PathEscape(m[1]), url.PathEscape(m[2]), strings.Join(segs, "/"), url.QueryEscape(m[3]))
-		accept, auth = "application/vnd.github.raw", true
+		client, accept, auth = p.http, "application/vnd.github.raw", true
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -225,7 +228,7 @@ func (p *Provider) fetch(ctx context.Context, link string) ([]byte, error) {
 			req.Header.Set("Authorization", "Bearer "+p.token)
 		}
 	}
-	res, err := p.http.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

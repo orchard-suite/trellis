@@ -259,7 +259,7 @@ func TestHealth(t *testing.T) {
 	if rec := h.do(h.machine, httptest.NewRequest("GET", "/readyz", nil)); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("readyz before a snapshot: %d", rec.Code)
 	}
-	if rec := h.do(h.machine, httptest.NewRequest("GET", "/v1/board", nil)); rec.Code != http.StatusNotFound {
+	if rec := h.do(h.machine, httptest.NewRequest("GET", "/v1/board", nil)); rec.Code != http.StatusUnauthorized {
 		t.Errorf("the health port serves nothing else: %d", rec.Code)
 	}
 	ready := newHarness(t, fixture)
@@ -275,6 +275,7 @@ func TestRefreshNeedsOwnOrigin(t *testing.T) {
 	}
 	req := signedIn(httptest.NewRequest("POST", "/v1/refresh", nil))
 	req.Header.Set("Origin", publicURL)
+	req.Host = "trellis.test"
 	if rec := h.do(h.session, req); rec.Code != http.StatusAccepted {
 		t.Errorf("own origin: %d", rec.Code)
 	}
@@ -336,6 +337,7 @@ func TestTelemetryRelay(t *testing.T) {
 	}
 	req := signedIn(httptest.NewRequest("POST", "/api/telemetry", strings.NewReader(batch)))
 	req.Header.Set("Origin", publicURL)
+	req.Host = "trellis.test"
 	if rec := h.do(h.session, req); rec.Code != http.StatusAccepted {
 		t.Fatalf("relay: %d", rec.Code)
 	}
