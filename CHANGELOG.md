@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.24.2](https://github.com/orchard-suite/trellis/compare/v6.24.1...v6.24.2) (2026-12-31)
+
+### Bug Fixes
+
+* **trellis:** keep a large estate's kinds on the page ([5a31e24](https://github.com/orchard-suite/trellis/commit/5a31e24c34a42293a883eb5c2920eef1f1bf37bc))
+
 ## [6.24.1](https://github.com/orchard-suite/trellis/compare/v6.24.0...v6.24.1) (2026-12-31)
 
 ### Bug Fixes
