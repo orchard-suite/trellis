@@ -237,6 +237,15 @@ never restate it.
 - Logs are JSON lines on stdout. Log both branches of a decision about who
   is let in.
 - `VERSION` is the version of record. No em dashes or en dashes in prose.
+- The top third of a page shows what the page is for (Orchard decision
+  4030): a title, a line of facts, and a line of controls at most sit
+  above it, and an alert is one line. `internal/server/page-tops.json` lists every
+  page, what it is for, and where that starts, and `TestPageTops` fails
+  when a change adds to a page's top or draws a page that is not listed.
+  Put the addition below, in a menu, or on a line already there. A new
+  page gets its `path`, `for`, and `at`, then
+  `PAGE_TOPS=write go test ./internal/server -run TestPageTops`. Never raise a
+  count by hand. A page over the limit names what will fix it in `owed`.
 
 ## Delivery
 

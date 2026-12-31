@@ -1,0 +1,106 @@
+{
+  "pages": [
+    {
+      "path": "/?view=overview",
+      "view": "overview",
+      "for": "how the estate stands",
+      "at": ".tiles",
+      "wide": {
+        "above": 2,
+        "starts": "verdict failing by the worst"
+      },
+      "phone": {
+        "above": 2,
+        "starts": "verdict failing by the worst"
+      }
+    },
+    {
+      "path": "/?view=findings",
+      "view": "findings",
+      "for": "the findings",
+      "at": ".groups",
+      "wide": {
+        "above": 4,
+        "starts": "critical runs known exploited cve"
+      },
+      "phone": {
+        "above": 6,
+        "starts": "critical runs known exploited cve"
+      },
+      "owed": "ORCW-404"
+    },
+    {
+      "path": "/?view=subjects",
+      "view": "subjects",
+      "for": "the subjects",
+      "at": ".subjects-t",
+      "wide": {
+        "above": 4,
+        "starts": "status subject owner open findings"
+      },
+      "phone": {
+        "above": 5,
+        "starts": "status subject open findings failing"
+      },
+      "owed": "ORCW-404"
+    },
+    {
+      "path": "/?view=owners",
+      "view": "owners",
+      "for": "the owners",
+      "at": ".owners-t",
+      "wide": {
+        "above": 2,
+        "starts": "level owner open overdue waived"
+      },
+      "phone": {
+        "above": 2,
+        "starts": "level owner open overdue failing"
+      }
+    },
+    {
+      "path": "/?view=rules",
+      "view": "rules",
+      "for": "the rules",
+      "at": "main .panel",
+      "wide": {
+        "above": 2,
+        "starts": "security of rules fail somewhere"
+      },
+      "phone": {
+        "above": 3,
+        "starts": "security of rules fail somewhere"
+      }
+    },
+    {
+      "path": "/?view=waivers",
+      "view": "waivers",
+      "for": "the waivers",
+      "at": ".waivers-t",
+      "wide": {
+        "above": 3,
+        "starts": "subject rule why covers ends"
+      },
+      "phone": {
+        "above": 4,
+        "starts": "subject rule ends github example"
+      },
+      "owed": "ORCW-404"
+    },
+    {
+      "path": "/?view=scores",
+      "on": "scores",
+      "view": "scores",
+      "for": "the scores",
+      "at": "main .panel",
+      "wide": {
+        "above": 2,
+        "starts": "platform build read the rubric"
+      },
+      "phone": {
+        "above": 2,
+        "starts": "platform build read the rubric"
+      }
+    }
+  ]
+}
