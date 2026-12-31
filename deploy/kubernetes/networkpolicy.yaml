@@ -1,0 +1,23 @@
+# The board believes the sign-in proxy's headers, so only pods the estate
+# marks as that proxy reach it: put the label below on the proxy's pods. The
+# machine door asks each caller for a token of its own, so any pod may ask;
+# name the callers here where the estate can.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trellis
+spec:
+  podSelector:
+    matchLabels:
+      app: trellis
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              trellis.orchard-suite/proxy: "true"
+      ports:
+        - { port: session }
+    - ports:
+        - { port: machine }

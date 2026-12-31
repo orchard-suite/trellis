@@ -170,7 +170,7 @@ func runBoard(path, extraPacks string, once bool) error {
 	if err != nil {
 		return fail(err)
 	}
-	srv, err := server.New(server.Config{PublicURL: cfg.PublicURL, Estate: cfg.Estate, SignIn: cfg.SignIn, Version: version, Callers: callers}, b, rel, log, b.Check, past)
+	srv, err := server.New(server.Config{PublicURL: cfg.PublicURL, Estate: cfg.Estate, SignIn: cfg.SignIn, Version: version, Callers: callers, AddressHeader: os.Getenv("CLIENT_ADDRESS_HEADER")}, b, rel, log, b.Check, past)
 	if err != nil {
 		return fail(err)
 	}
@@ -191,8 +191,8 @@ func runBoard(path, extraPacks string, once bool) error {
 		addr    string
 		handler http.Handler
 	}{
-		{cfg.Listen.Session, srv.Session()},
-		{cfg.Listen.Machine, srv.Machine()},
+		{cfg.Listen.Session, obs.Handler(srv.Session(), "session")},
+		{cfg.Listen.Machine, obs.Handler(srv.Machine(), "machine")},
 		{cfg.Listen.Control, srv.Control()},
 	}
 	if cfg.Listen.Profile != "" {

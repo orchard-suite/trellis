@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/change"
+	"github.com/orchard-suite/platformkit/v3/guard"
 
 	"github.com/orchard-suite/trellis/internal/board"
 	"github.com/orchard-suite/trellis/internal/door"
@@ -50,6 +51,9 @@ type Config struct {
 	// Callers are who may call the machine door's /v1 routes, by name,
 	// each with its bearer token.
 	Callers map[string][]byte
+	// AddressHeader is the header the proxy in front writes a caller's
+	// address to. Empty takes the connection's own.
+	AddressHeader string
 }
 
 // Server is the two handlers over one board.
@@ -112,8 +116,8 @@ func (e configError) Error() string { return string(e) }
 const errPublicURL = configError("public_url must be an absolute URL")
 
 // Session is the board.
-func (s *Server) Session() http.Handler {
-	mux := http.NewServeMux()
+func (s *Server) Session() *guard.Port {
+	mux := guard.NewMux()
 	handle := func(pattern string, h http.Handler) { mux.Handle(pattern, s.gate.Wrap(h)) }
 	change := func(h http.Handler) http.Handler { return door.SameOrigin(s.origin, s.log, h) }
 	handle("GET /{$}", http.HandlerFunc(s.page))
@@ -129,10 +133,12 @@ func (s *Server) Session() http.Handler {
 	// A device fetches the icon and the manifest without a session when a
 	// person adds the board to a Home Screen or installs it, so these four
 	// files skip the gate. They say nothing about the estate.
+	var public []guard.Door
 	for file, contentType := range appFiles {
 		mux.Handle("GET /"+file, appFile(file, contentType))
+		public = append(public, guard.Door{Pattern: "GET /" + file, Why: "a device that installs the board reads it with no session"})
 	}
-	return obs.Handler(mux, "session")
+	return s.port(mux, guard.Config{Kind: guard.People, Person: s.gate.Email, Public: public})
 }
 
 // appFiles are the files a device reads to install the board as an app,
@@ -159,8 +165,8 @@ func appFile(name, contentType string) http.Handler {
 
 // Machine is the machine door: the kubelet's probes with no token, and the
 // /v1 routes for the callers the settings name, by bearer token alone.
-func (s *Server) Machine() http.Handler {
-	mux := http.NewServeMux()
+func (s *Server) Machine() *guard.Port {
+	mux := guard.NewMux()
 	mux.Handle("POST /v1/judge", s.bearer(http.HandlerFunc(s.judgeNow)))
 	s.rubricRoutes(func(pattern string, h http.Handler) { mux.Handle(pattern, s.bearer(h)) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -173,7 +179,30 @@ func (s *Server) Machine() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	return obs.Handler(mux, "machine")
+	return s.port(mux, guard.Config{
+		Kind: guard.Machines,
+		Public: []guard.Door{
+			{Pattern: "GET /healthz", Why: "the kubelet asks whether the process is up"},
+			{Pattern: "GET /readyz", Why: "the kubelet asks whether the board has something to show"},
+		},
+		Refuse: func(w http.ResponseWriter, _ *http.Request, status int, _ string) { unauthorized(w, status) },
+	})
+}
+
+// port guards mux. A bad list of public doors is a mistake in this package,
+// so it stops the program.
+func (s *Server) port(mux *guard.Mux, cfg guard.Config) *guard.Port {
+	cfg.Service, cfg.AddressHeader = meter.Service, s.cfg.AddressHeader
+	p, err := guard.New(mux, cfg, s.log)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func unauthorized(w http.ResponseWriter, status int) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="trellis"`)
+	writeJSON(w, status, JudgeError{Error: "unauthorized", Reason: "the machine door takes a caller's bearer token"})
 }
 
 // bearer admits a call whose Authorization header carries a caller's token,
@@ -198,8 +227,7 @@ func (s *Server) bearer(next http.Handler) http.Handler {
 				why = "a token no caller has"
 			}
 			s.log.WarnContext(r.Context(), "machine call refused", "route", route, "why", why)
-			w.Header().Set("WWW-Authenticate", `Bearer realm="trellis"`)
-			writeJSON(w, http.StatusUnauthorized, JudgeError{Error: "unauthorized", Reason: "the machine door takes a caller's bearer token"})
+			unauthorized(w, http.StatusUnauthorized)
 			return
 		}
 		s.log.InfoContext(r.Context(), "machine call admitted", "route", route, "caller", caller)

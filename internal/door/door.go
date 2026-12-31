@@ -87,6 +87,15 @@ func (g *Gate) read(r *http.Request) (Person, bool) {
 	return Person{Email: email, Roles: roles}, true
 }
 
+// Email is who the proxy says the person is, and empty when it named nobody.
+// An open board takes anyone, and says so.
+func (g *Gate) Email(r *http.Request) string {
+	if g.cfg.Mode == "open" {
+		return "anyone"
+	}
+	return strings.TrimSpace(r.Header.Get(g.cfg.EmailHeader))
+}
+
 // Wrap admits a request to next with the person in its context. Wrap each
 // route, not the mux, so the log names the route.
 func (g *Gate) Wrap(next http.Handler) http.Handler {

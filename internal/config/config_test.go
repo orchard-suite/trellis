@@ -118,6 +118,9 @@ func TestTheControlPortListensOnLoopbackOnly(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("control %s: allowed %v, error %v", addr, ok, err)
 		}
+		if _, err := Parse([]byte(sample + "listen: { profile: \"" + addr + "\" }\n")); (err == nil) != ok {
+			t.Errorf("profile %s: allowed %v, error %v", addr, ok, err)
+		}
 	}
 }
 

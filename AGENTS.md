@@ -227,6 +227,11 @@ never restate it.
   hash, so an estate re-pins it in its standard.
 - No real names, emails, or hosts of people in fixtures; `example.test` and
   `user@example.com`.
+- Both ports are the kit's `guard.Port`s: a route is shut to a stranger
+  until its pattern is on the port's public list with a reason, and
+  `shut_test.go` walks every route.
+- An address somebody wrote in the catalog is read with `obs.LinkClient`,
+  never `obs.Client`.
 - Never let a header set identity on the machine door, never admit a
   machine door `/v1` route without a caller's token, never log a token,
   never take a token as text in the settings, and never add a route

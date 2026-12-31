@@ -1018,6 +1018,16 @@ why, never the token; an admitted call logs the route and the caller. A
 token file is read at start, so a new token takes a restart. Let the
 estate's network policy admit only the callers to the port.
 
+Every route on both ports is shut to whoever does not say who they are,
+before the route runs, but the short lists of public doors in `Session` and
+`Machine`, each with its reason. A change another site sends is refused, and
+only the board's own pages may frame it. Whoever keeps trying tokens nobody
+was given, or doors nobody opens, is logged and counted in
+`trellis.abuse.suspected`; `trellis.auth` counts who was let in and who was
+not. Set `CLIENT_ADDRESS_HEADER` to the header a proxy in front writes a
+caller's address to, where one does. `deploy/kubernetes/networkpolicy.yaml`
+keeps the board to the pods the estate labels as its sign-in proxy.
+
 The control port, `listen.control`, is `127.0.0.1:8082` unless set, and
 trellis refuses any address that is not loopback. It answers one route,
 `POST /v1/refresh`, which runs a pass and answers when the pass and its
@@ -1046,7 +1056,8 @@ for some thousands of subjects judged against a few hundred policy rules.
 `listen.profile` names a third address, off unless set, that serves Go's
 profiles of the process under `/debug/pprof/`, for the day the board needs
 more memory or time than its estate explains. A profile holds whatever the
-process holds, so bind it to the pod alone and reach it by port-forward:
+process holds, so trellis refuses any address that is not loopback; reach
+it by port-forward:
 
 ```yaml
 listen: { profile: "127.0.0.1:6060" }

@@ -53,6 +53,7 @@ func TestCollectReadsEachLinkOnceFromItsSource(t *testing.T) {
 	api("none", "rest", "")
 
 	p := New(Config{GitHubAPI: gh.URL, GitHubToken: "tok"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	p.links = p.http // the test serves its links on this machine
 	if err := p.Collect(context.Background(), e.Writer("test")); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +94,7 @@ func TestCollectFailsOnlyWhenNothingCouldBeRead(t *testing.T) {
 	}
 	api("a", "rest", down.URL+"/openapi.json")
 	p := New(Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	p.links = p.http // the test serves its links on this machine
 	if err := p.Collect(context.Background(), e.Writer("test")); err == nil {
 		t.Error("every read failed, so the run fails")
 	}
@@ -123,6 +125,7 @@ func TestCollectParsesAnInlineDefinitionWhenThereIsNoLink(t *testing.T) {
 	api("empty", map[string]any{"kind": "rest", "definition": map[string]any{}})
 
 	p := New(Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	p.links = p.http // the test serves its links on this machine
 	if err := p.Collect(context.Background(), e.Writer("test")); err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +161,7 @@ func TestCollectDoesNotFailForInlineDefinitionsThatDoNotParse(t *testing.T) {
 	e := estate.New(time.Now())
 	_ = e.Writer("test").Subject("api", "a", "a").Set("api", map[string]any{"kind": "rest", "definition": "openapi: [\n"})
 	p := New(Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	p.links = p.http // the test serves its links on this machine
 	if err := p.Collect(context.Background(), e.Writer("test")); err != nil {
 		t.Errorf("a broken inline definition is the catalog's, not a failed read: %v", err)
 	}

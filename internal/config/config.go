@@ -334,6 +334,11 @@ func Parse(raw []byte) (*Config, error) {
 	if err := loopback(c.Listen.Control); err != nil {
 		return nil, fmt.Errorf("config: listen.control: %w", err)
 	}
+	if c.Listen.Profile != "" {
+		if err := loopback(c.Listen.Profile); err != nil {
+			return nil, fmt.Errorf("config: listen.profile: %w", err)
+		}
+	}
 	if c.PublicURL == "" {
 		c.PublicURL = "http://localhost:8080"
 	}
