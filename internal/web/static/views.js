@@ -293,19 +293,23 @@ export function seg(choices, on, pick, label) {
   return g;
 }
 
-/** The standards that still fit one line as buttons; past that they are a menu. */
-const PACKS_IN_LINE = 5;
+/** The choices that still fit one line as buttons; past that they are a menu. */
+const IN_LINE = 6;
+
+/** pick asks for one of the choices, the first of them all: buttons, or a menu worded every when they are many. */
+export function pick(choices, on, go, label, every) {
+  if (choices.length <= IN_LINE) return seg(choices, on, go, label);
+  const sel = el('select', 'field');
+  sel.setAttribute('aria-label', label);
+  choices.forEach((c) => sel.append(new Option(c.value ? c.label + (c.n === undefined ? '' : ' (' + num(c.n) + ')') : every, c.value)));
+  sel.value = on;
+  sel.addEventListener('change', () => go(sel.value));
+  return sel;
+}
 
 export function packPick(ctx, counts) {
   const choices = [{ value: '', label: 'All' }].concat(ctx.board.packs.map((p) => ({ value: p.pack, label: PACK_WORDS[p.pack] || p.pack, n: counts ? counts(p.pack) : undefined })));
-  const pick = (v) => { ctx.go({ pack: v, rule: '' }); ctx.event('filter.set', { pack: v || 'all' }); };
-  if (choices.length - 1 <= PACKS_IN_LINE) return seg(choices, ctx.state.pack, pick, 'Standard');
-  const sel = el('select', 'field');
-  sel.setAttribute('aria-label', 'Standard');
-  choices.forEach((c) => sel.append(new Option(c.value ? c.label + (c.n === undefined ? '' : ' (' + num(c.n) + ')') : 'Every standard', c.value)));
-  sel.value = ctx.state.pack;
-  sel.addEventListener('change', () => pick(sel.value));
-  return sel;
+  return pick(choices, ctx.state.pack, (v) => { ctx.go({ pack: v, rule: '' }); ctx.event('filter.set', { pack: v || 'all' }); }, 'Standard', 'Every standard');
 }
 
 const PHASE_WORDS = { counted: 'Counts', announced: 'Coming', draft: 'Draft' };
