@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.24.1](https://github.com/orchard-suite/trellis/compare/v6.24.0...v6.24.1) (2026-12-31)
+
+### Bug Fixes
+
+* **trellis:** keep the filters of a large estate short ([01a8a65](https://github.com/orchard-suite/trellis/commit/01a8a651a1cabbffd74a42fa3f173adaa0591cd9))
+
 ## [6.24.0](https://github.com/orchard-suite/trellis/compare/v6.23.2...v6.24.0) (2026-12-31)
 
 ### Features
