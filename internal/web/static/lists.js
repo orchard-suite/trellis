@@ -2,7 +2,7 @@
 import { el, button, icon, num, plural, levelChip, sevChip, mono, empty, pillarWord, due, carried, stateTag, date,
   KINDS, KIND_WORDS, KIND_ONE, PACK_WORDS, SEVERITIES, SEV_WORDS, LEVELS, LEVEL_WORDS, STATES, STATE_WORDS, STATE_ABOUT,
   ownerWord, ownerKey, ownerOf, statusOf } from './ui.js';
-import { explained, seg, packSeg } from './views.js';
+import { explained, seg, packPick } from './views.js';
 
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 const LEVEL_RANK = { red: 0, amber: 1, draft: 2, grey: 3, green: 4 };
@@ -79,7 +79,7 @@ export function findingsView(ctx) {
   const rows = inS.filter((f) => inPack(f) && inSev(f));
   const overdue = rows.filter((f) => f.overdue).length;
   const sub = (state === 'all' ? plural(rows.length, 'finding', 'findings') : num(rows.length) + ' ' + STATE_WORDS[state].toLowerCase()) + (overdue && !s.overdue ? ', ' + num(overdue) + ' overdue' : '');
-  const packs = packSeg(ctx, (p) => inS.filter((f) => f.pack === p && inSev(f)).length);
+  const packs = packPick(ctx, (p) => inS.filter((f) => f.pack === p && inSev(f)).length);
   const ownerSel = ownerSelect(ctx, owners, (o) => scoped.filter((f) => inState(f) && f.owner === o).length);
   const title = [el('h1', '', 'Findings'), el('span', 'sum', sub)];
   const out = [el('header', 'page-head', ctx.narrow ? [...title, el('div', 'tools', filterMenu([packs, kindSel, ownerSel, late], [s.pack, s.kind, s.owner, s.overdue].filter(Boolean).length))] : [...title, stateSeg, el('div', 'tools', packs)])];
@@ -89,7 +89,8 @@ export function findingsView(ctx) {
   if (s.pillar) chips.push(filterChip('Pillar: ' + pillarWord(s.pillar), () => ctx.go({ pillar: '' })));
   if (s.q) chips.push(filterChip('Matching "' + s.q + '"', () => ctx.go({ q: '' })));
   if (ctx.narrow) out.push(el('div', 'toolbar', stateSeg));
-  out.push(el('div', 'toolbar', [seg(sevChoices, s.severity, (v) => { ctx.go({ severity: v }); ctx.event('filter.set', { severity: v || 'all' }); }, 'Severity'), ...(ctx.narrow ? [] : [kindSel, ownerSel, late]), chips.length ? el('div', 'fchips', chips) : null]));
+  out.push(el('div', 'toolbar', [seg(sevChoices, s.severity, (v) => { ctx.go({ severity: v }); ctx.event('filter.set', { severity: v || 'all' }); }, 'Severity'), ...(ctx.narrow ? [] : [kindSel, ownerSel, late])]));
+  if (chips.length) out.push(el('div', 'fchips', chips));
 
   const groups = new Map();
   rows.forEach((f) => {

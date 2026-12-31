@@ -63,11 +63,11 @@
       "at": "main .panel",
       "wide": {
         "above": 2,
-        "starts": "security of rules fail somewhere"
+        "starts": "rules to look"
       },
       "phone": {
         "above": 3,
-        "starts": "security of rules fail somewhere"
+        "starts": "rules to look"
       }
     },
     {

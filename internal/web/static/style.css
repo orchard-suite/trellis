@@ -219,6 +219,10 @@ i.dot[class*="lv-"], i.dot[class*="sv-"] { background: var(--c); }
 
 /* Toolbars and segmented controls */
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* A row of filters stays one line: its menus give up width first. */
+.toolbar:has(> .switch) { flex-wrap: nowrap; }
+.toolbar:has(> .switch) > .field { flex: 0 100 auto; min-width: 96px; text-overflow: ellipsis; }
+.toolbar > .switch { flex: none; white-space: nowrap; }
 .seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-m); background: var(--sunken); border: 1px solid var(--line); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .seg button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }

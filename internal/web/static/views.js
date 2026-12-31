@@ -293,16 +293,26 @@ export function seg(choices, on, pick, label) {
   return g;
 }
 
-export function packSeg(ctx, counts) {
+/** The standards that still fit one line as buttons; past that they are a menu. */
+const PACKS_IN_LINE = 5;
+
+export function packPick(ctx, counts) {
   const choices = [{ value: '', label: 'All' }].concat(ctx.board.packs.map((p) => ({ value: p.pack, label: PACK_WORDS[p.pack] || p.pack, n: counts ? counts(p.pack) : undefined })));
-  return seg(choices, ctx.state.pack, (v) => { ctx.go({ pack: v, rule: '' }); ctx.event('filter.set', { pack: v || 'all' }); }, 'Standard');
+  const pick = (v) => { ctx.go({ pack: v, rule: '' }); ctx.event('filter.set', { pack: v || 'all' }); };
+  if (choices.length - 1 <= PACKS_IN_LINE) return seg(choices, ctx.state.pack, pick, 'Standard');
+  const sel = el('select', 'field');
+  sel.setAttribute('aria-label', 'Standard');
+  choices.forEach((c) => sel.append(new Option(c.value ? c.label + (c.n === undefined ? '' : ' (' + num(c.n) + ')') : 'Every standard', c.value)));
+  sel.value = ctx.state.pack;
+  sel.addEventListener('change', () => pick(sel.value));
+  return sel;
 }
 
 const PHASE_WORDS = { counted: 'Counts', announced: 'Coming', draft: 'Draft' };
 
 export function rulesView(ctx) {
   const b = ctx.board;
-  const out = [head('Rules', 'What each standard checks, and how each rule answered across the estate in the last pass.', [packSeg(ctx)])];
+  const out = [head('Rules', 'What each standard checks, and how each rule answered across the estate in the last pass.', [packPick(ctx)])];
   const packs = b.packs.map((p) => p.pack).filter((p) => !ctx.state.pack || p === ctx.state.pack);
   const flagged = b.rules.filter((r) => ruleHealth(r).length && (!ctx.state.pack || r.pack === ctx.state.pack));
   if (flagged.length) {
