@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.25.1](https://github.com/orchard-suite/trellis/compare/v6.25.0...v6.25.1) (2026-12-31)
+
+### Bug Fixes
+
+* **trellis:** take the newest security patches ([928505a](https://github.com/orchard-suite/trellis/commit/928505a7ddf0655144823b8632444f51bcb19d56))
+
 ## [6.25.0](https://github.com/orchard-suite/trellis/compare/v6.24.2...v6.25.0) (2026-12-31)
 
 ### Features
