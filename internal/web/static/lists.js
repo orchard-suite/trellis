@@ -2,7 +2,7 @@
 import { el, button, icon, num, plural, levelChip, sevChip, mono, empty, pillarWord, due, carried, stateTag, date,
   KINDS, KIND_WORDS, KIND_ONE, PACK_WORDS, SEVERITIES, SEV_WORDS, LEVELS, LEVEL_WORDS, STATES, STATE_WORDS, STATE_ABOUT,
   ownerWord, ownerKey, ownerOf, statusOf } from './ui.js';
-import { explained, seg, packPick } from './views.js';
+import { explained, seg, pick, packPick } from './views.js';
 
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 const LEVEL_RANK = { red: 0, amber: 1, draft: 2, grey: 3, green: 4 };
@@ -159,7 +159,8 @@ export function subjectsView(ctx) {
     .sort((a, b) => LEVEL_RANK[statusOf(a)] - LEVEL_RANK[statusOf(b)] || open(b).length - open(a).length || a.title.localeCompare(b.title));
 
   const kinds = KINDS.filter((k) => all.some((x) => x.kind === k)).map((k) => ({ value: k, label: KIND_WORDS[k], n: all.filter((x) => x.kind === k).length }));
-  const kindSeg = seg([{ value: '', label: 'All', n: all.length }].concat(kinds), s.kind, (v) => { subjectsShown = PAGE; ctx.go({ kind: v }); ctx.event('filter.set', { kind: v || 'all' }); }, 'Kind');
+  // A phone's row of kinds scrolls sideways; a computer has no such row.
+  const kindSeg = (ctx.narrow ? seg : pick)([{ value: '', label: 'All', n: all.length }].concat(kinds), s.kind, (v) => { subjectsShown = PAGE; ctx.go({ kind: v }); ctx.event('filter.set', { kind: v || 'all' }); }, 'Kind', 'Every kind');
   const levelSeg = seg([{ value: '', label: 'Any status' }].concat(LEVELS.concat(inKind.some((x) => x.draft) ? ['draft'] : []).map((l) => ({ value: l, label: LEVEL_WORDS[l], n: inKind.filter((x) => statusOf(x) === l).length, dot: 'lv-' + l }))), s.level, (v) => { subjectsShown = PAGE; ctx.go({ level: v }); }, 'Status');
   const owners = [...new Set(ctx.data.subjects.map((x) => x.owner))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
 

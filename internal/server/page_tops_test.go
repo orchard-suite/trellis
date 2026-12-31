@@ -26,6 +26,9 @@ func (busySource) Collect(ctx context.Context, e *estate.Writer) error {
 		key := fmt.Sprintf("ghcr.io/example/app-%d:1.0", i)
 		_ = e.Subject("image", key, key).Set("scan", map[string]any{"cve_kev": i % 40 / 39, "cve_critical": i % 3, "cve_fixable": i % 5, "epss_max": 0.01})
 	}
+	for _, kind := range []string{"access_grant", "access_hub", "host", "service", "workload"} {
+		_ = e.Subject(kind, "example-"+kind, "example-"+kind)
+	}
 	return fixtureSource{}.Collect(ctx, e)
 }
 
