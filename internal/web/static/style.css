@@ -116,6 +116,19 @@ kbd { font: 500 10.5px var(--mono); padding: 1px 6px; border-radius: 4px; border
 .page-head h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 650; letter-spacing: -.02em; }
 .page-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .page-head .tools { margin-left: auto; display: flex; gap: 8px; }
+.page-head:not(:has(.words)) { align-items: center; }
+.page-head .sum { font-size: 14px; color: var(--muted); }
+/* What explains a page opens from the i beside its title. */
+.why { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: 6px; padding: 0; border: 0; background: none; color: var(--muted); vertical-align: middle; }
+.why::after { content: ""; position: absolute; inset: -10px; }
+.why:hover { color: var(--ink); }
+.about, .filters { inset: auto; margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line2); border-radius: var(--r-l); background: var(--raise); color: var(--ink2); box-shadow: var(--shadow3); position-area: bottom span-right; position-try-fallbacks: flip-inline, flip-block; max-width: min(400px, calc(100vw - 28px)); }
+.page-head .about { margin: 8px 0; color: var(--ink2); }
+@supports not (position-area: bottom) { .about, .filters { inset: 0; margin: auto; } }
+.filters { position-anchor: --filter; position-area: bottom span-left; }
+.filters:popover-open { display: grid; gap: 14px; justify-items: start; }
+.filter-btn { anchor-name: --filter; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-weight: 500; color: var(--ink); }
+.filter-btn .c { font: 600 11px var(--mono); color: var(--accent); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow); min-width: 0; overflow: hidden; }
 .panel-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0; font-size: 13.5px; font-weight: 600; }
@@ -338,7 +351,13 @@ i.dot[class*="lv-"], i.dot[class*="sv-"] { background: var(--c); }
   .waivers-t .tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px; }
   .rank li { grid-template-columns: 76px minmax(0, 1fr) 44px; }
   .rank .meter { display: none; }
-  .page-head .tools { margin-left: 0; max-width: 100%; }
+  .page-head:has(.words) .tools { margin-left: 0; max-width: 100%; }
+  .page-head .tools { max-width: 100%; }
+  .page-head:not(:has(.words)) { flex-wrap: nowrap; }
+  .page-head .about, .page-head .filters { margin: 8px 14px; position-area: bottom span-all; }
+  .filter-btn::after { content: ""; position: absolute; inset: -6px; }
+  .filter-btn { position: relative; }
+  .filters .field, .filters .seg button { height: 44px; }
 }
 @media (max-width: 520px) {
   .tiles { gap: 10px; }
@@ -420,6 +439,8 @@ button.strip-item:hover { background: var(--hover); }
 .fact.missed { border-color: var(--bad-line); }
 .fact.missed .detail { padding: 0 10px 8px; font-size: 12px; }
 @media (max-width: 860px) {
+  .strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .strip-item { flex: none; }
   .rules-t .tr { grid-template-columns: 76px minmax(0, 1fr) 90px 44px; }
   .sources-t .tr { grid-template-columns: minmax(0, 1fr) 110px 52px 52px; }
   .owners-t .tr { grid-template-columns: 100px minmax(0, 1fr) 90px 52px; }

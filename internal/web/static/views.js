@@ -9,6 +9,19 @@ export function head(title, sub, tools) {
   return el('header', 'page-head', [el('div', 'words', [el('h1', '', title), sub ? el('p', '', sub) : null]), tools ? el('div', 'tools', tools) : null]);
 }
 
+/**
+ * explained is a page's title with what explains the page behind an i, and
+ * the controls that share its line.
+ */
+export function explained(title, about, tools) {
+  const tip = el('p', 'about', about);
+  tip.popover = 'auto';
+  tip.id = 'about';
+  const why = button('why', icon('info', 16), null, 'About ' + title);
+  why.setAttribute('popovertarget', 'about');
+  return el('header', 'page-head', [el('h1', '', [title, why]), tip, tools ? el('div', 'tools', tools) : null]);
+}
+
 export function panel(title, kids, opts = {}) {
   const h = el('div', 'panel-head', [el('h2', '', title), opts.note ? el('span', 'note', opts.note) : null, opts.action || null]);
   return el('section', 'panel' + (opts.cls ? ' ' + opts.cls : ''), [h, el('div', 'panel-body', kids)]);
@@ -337,7 +350,7 @@ export function waiversView(ctx) {
   const b = ctx.board;
   const order = { ending: 0, active: 1, rejected: 2, ended: 3 };
   const ws = b.waivers.slice().sort((x, y) => order[x.status] - order[y.status] || new Date(ends(x)) - new Date(ends(y)));
-  const out = [head('Waivers', 'Exceptions with a reason, an owner, and an end. A waived finding counts again when its waiver ends.')];
+  const out = [explained('Waivers', 'Exceptions with a reason, an owner, and an end. A waived finding counts again when its waiver ends.')];
   if (!b.waivers_known) out.push(el('div', 'callout warn', [el('div', 'c-head', [icon('waivers', 15), el('b', '', 'No waiver store could be read')]), el('p', '', 'Every finding stands until one can be read.')]));
   if (!ws.length) {
     out.push(empty('No waivers', 'A waiver names the rule, the subject, a reason, an owner, and an end: an expiry for an accepted risk, or a review date and a control for a mitigated one.'));
