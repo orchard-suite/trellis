@@ -85,6 +85,12 @@ func newHarness(t *testing.T, srcs ...sources.Named) *harness {
 // says.
 func newHarnessRelaying(t *testing.T, faroCfg relay.Config, srcs ...sources.Named) *harness {
 	t.Helper()
+	return newHarnessOn(t, testPacks(t), faroCfg, srcs...)
+}
+
+// newHarnessOn is a harness that checks the packs of set.
+func newHarnessOn(t *testing.T, set *pack.Set, faroCfg relay.Config, srcs ...sources.Named) *harness {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	metrics, err := meter.New()
 	if err != nil {
@@ -94,7 +100,6 @@ func newHarnessRelaying(t *testing.T, faroCfg relay.Config, srcs ...sources.Name
 	if err != nil {
 		t.Fatal(err)
 	}
-	set := testPacks(t)
 	b := board.New(srcs, board.Fixed{Set: set}, judge.Options{Params: judge.Merge(set)}, metrics, log)
 	h := &harness{t: t, asked: make(chan struct{}, 8)}
 	check := func(ctx context.Context) (*board.Snapshot, error) {
