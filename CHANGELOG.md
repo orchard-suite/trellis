@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.26.0](https://github.com/orchard-suite/trellis/compare/v6.25.1...v6.26.0) (2027-01-01)
+
+### Features
+
+* **trellis:** let an estate name its node software ([21ee461](https://github.com/orchard-suite/trellis/commit/21ee4619ef82d82f44232f443a0ed8995b00bda5))
+
 ## [6.25.1](https://github.com/orchard-suite/trellis/compare/v6.25.0...v6.25.1) (2026-12-31)
 
 ### Bug Fixes
