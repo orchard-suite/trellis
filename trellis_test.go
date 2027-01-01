@@ -177,6 +177,58 @@ func TestGraftDataRunnersWaitForTheEstate(t *testing.T) {
 	}
 }
 
+// TestNodeSoftwareIsNamedOneByOne holds the two host power rules to an
+// estate's list: a named workload is out of the count until its entry
+// ends, and anything else beside it in the namespace is still a finding.
+func TestNodeSoftwareIsNamedOneByOne(t *testing.T) {
+	set, err := pack.Load(Packs(), "", []string{"security"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx, err := packtest.Read("packs/testdata/security.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]any{}
+	for k, v := range judge.Merge(set)["security"] {
+		params[k] = v
+	}
+	params["node_software"] = []any{
+		map[string]any{"key": "example/storage-system/engine-[0-9a-f]+", "because": "attaches volumes to the node"},
+		map[string]any{"key": "example/builds/builder", "because": "builds images", "until": "2030-05-01"},
+	}
+	before := time.Date(2030, 5, 1, 23, 59, 0, 0, time.UTC)
+	after := time.Date(2030, 5, 2, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		key  string
+		now  time.Time
+		want pack.Status
+	}{
+		{"example/storage-system/engine-4f2a", before, pack.NotApplicable},
+		{"example/storage-system/engine-4f2a-extra", before, pack.Fail},
+		{"example/storage-system/miner", before, pack.Fail},
+		{"other/example/storage-system/engine-4f2a", before, pack.Fail},
+		{"example/builds/builder", before, pack.NotApplicable},
+		{"example/builds/builder", after, pack.Fail},
+	} {
+		for _, id := range []string{"workload.privileged", "workload.host-namespaces"} {
+			r, ok := set.Rule(id)
+			if !ok {
+				t.Fatalf("no rule %s", id)
+			}
+			s := estate.New(c.now).Writer("fixture").Subject(r.Kind, c.key, c.key)
+			for name, v := range fx.Rules[id]["fail"] {
+				if err := s.Set(name, v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if res := r.Judge(pack.Prepare(s.Subject, c.now, nil), params); res.Status != c.want {
+				t.Errorf("%s on %s at %s answered %s: %s, want %s", id, c.key, c.now, res.Status, res.Detail, c.want)
+			}
+		}
+	}
+}
+
 // TestChecksAgreeWithTiersOverEveryFixture judges every built-in fixture
 // at once and holds each subject's checks to the tier it reached: tier N
 // exactly when every recorded rule at tier N or below is pass.
