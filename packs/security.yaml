@@ -1,7 +1,7 @@
 pack: security
 title: Security
 about: Exposure, signing, and policy
-version: 3.3.0
+version: 3.4.0
 family: security
 # Baseline is every critical and high rule: what no subject may carry.
 # Hardened adds the rest. A subject reaches a tier when no counted rule of
@@ -22,6 +22,12 @@ params:
   secret_types: [opaque, connection string, client id, client secret, password, token]
   # The kinds nobody rotates: a value kept, not a credential.
   secret_kept: [opaque, client id]
+  # The workloads that run the cluster itself and need their node's own
+  # power to do it. Each entry has a key, a pattern the workload's whole key
+  # must match; because, why it needs that power; and, when it may not have
+  # it for good, until, the last day it does (2030-05-01). Name each one: a
+  # pattern as wide as a namespace hides whatever is put there next.
+  node_software: []
 
 scopes:
   # A repository someone could still push to: not archived, not a fork.
@@ -32,6 +38,10 @@ scopes:
   maintained_repo: >-
     !repo.archived && !repo.fork &&
     ((has(runs.folders) && size(runs.folders) > 0) || (has(repo.last_push) && days_since(repo.last_push, now) <= params.active_days))
+  # A workload with no reason of its own to hold its node's power.
+  no_node_software: >-
+    !params.node_software.exists(n, subject.key.matches('^(?:' + n.key + ')$') &&
+    (!has(n.until) || now < timestamp(n.until + 'T00:00:00Z') + duration('24h')))
   # An image someone here is expected to sign.
   signed_image: signing.in_scope
 
@@ -249,6 +259,7 @@ rules:
     title: Runs a privileged container
     aim: Runs no privileged container
     kind: workload
+    scope: no_node_software
     severity: critical
     tier: baseline
     standard: baseline-pod-security-enforced-by-default
@@ -262,6 +273,7 @@ rules:
     title: Shares the node's network, PID, or IPC namespace
     aim: Shares none of the node's network, PID, or IPC namespaces
     kind: workload
+    scope: no_node_software
     severity: critical
     tier: baseline
     standard: baseline-pod-security-enforced-by-default
